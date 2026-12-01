@@ -15,7 +15,7 @@ import { formatDate, formatMoney } from '@/lib/format'
 import { useJobDownload } from '@/pages/crews/useJobDownload'
 import { activeFilterCount, filtersFromParams, filtersToParams, filtersToQuery, toSearchParams } from './filters'
 import { LineFormDialog } from './LineFormDialog'
-import { PayrollFilterPanel } from './PayrollFilterPanel'
+import { PayrollFilterBar } from './PayrollFilterBar'
 import { PayrollImportDialog } from './PayrollImportDialog'
 import { PayrollTotals } from './PayrollTotals'
 import { PeriodFormDialog } from './PeriodFormDialog'
@@ -104,7 +104,6 @@ export default function PayrollPeriodPage() {
   const [params, setParams] = useSearchParams()
   const filters = useMemo(() => filtersFromParams(params), [params])
   const count = activeFilterCount(filters)
-  const [showFilters, setShowFilters] = useState(count > 0)
   const [editing, setEditing] = useState<PayrollLine | 'new' | null>(null)
   const [editingPeriod, setEditingPeriod] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -189,14 +188,11 @@ export default function PayrollPeriodPage() {
           </>
         }
       />
-      {showFilters ? (
-        <PayrollFilterPanel
-          key={params.toString()}
-          value={filters}
-          facets={facets.data ?? { banks: [], vessels: [], ranks: [] }}
-          onApply={(f) => setParams(filtersToParams(f), { replace: true })}
-        />
-      ) : null}
+      <PayrollFilterBar
+        value={filters}
+        facets={facets.data ?? { banks: [], vessels: [], ranks: [] }}
+        onChange={(f) => setParams(filtersToParams(f), { replace: true })}
+      />
       <DataGrid<PayrollLine>
         id="payroll-lines"
         columns={columns}
@@ -214,27 +210,6 @@ export default function PayrollPeriodPage() {
             summary: <PayrollTotals totals={res.totals} />,
           }
         }}
-        toolbar={
-          <Button
-            variant="secondary"
-            collapse
-            aria-expanded={showFilters}
-
-            icon={
-              <span className="relative inline-flex">
-                <Icon name="filter" />
-                {count > 0 ? (
-                  <span aria-hidden="true" className="absolute -top-2 -right-2 min-w-4 rounded-full bg-navy-800 px-1 text-center text-[10px] leading-4 text-white">
-                    {count}
-                  </span>
-                ) : null}
-              </span>
-            }
-            onClick={() => setShowFilters((v) => !v)}
-          >
-            Filter{count > 0 ? ` (${count})` : ''}
-          </Button>
-        }
       />
       {editing ? <LineFormDialog periodId={id} line={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} /> : null}
       {importing ? <PayrollImportDialog periodId={id} onClose={() => setImporting(false)} /> : null}
