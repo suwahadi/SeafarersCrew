@@ -87,7 +87,7 @@ export function ContactForm({ turnstileSiteKey, apiUrl }: ContactFormProps) {
       <div ref={receipt} tabIndex={-1} role="status" className="rounded-lg border border-accent-text bg-surface p-6 sm:p-8">
         <h2 className="text-2xl font-bold text-primary">Thank you, we received your message</h2>
         <p className="mt-3 text-muted">
-          Our team will reply to {values.email.trim()} as soon as possible.
+          {`Our team will reply to ${values.email.trim()} as soon as possible.`}
         </p>
       </div>
     )

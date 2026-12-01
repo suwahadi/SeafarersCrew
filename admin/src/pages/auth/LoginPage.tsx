@@ -41,7 +41,7 @@ export default function LoginPage() {
   })
 
   return (
-    <AuthShell title="Sign in" footer={<Link to="/recovery" className="text-navy-700 hover:underline">Use a recovery code</Link>}>
+    <AuthShell title="Sign in" footer={<Link to="/recovery" className="hidden text-navy-700 hover:underline">Use a recovery code</Link>}>
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         {formError ? (
           <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">

@@ -7,7 +7,7 @@ import { ConfirmDialog, Modal } from '@/components/ui/Modal'
 import { useToast } from '@/components/ui/Toast'
 
 export function codesToText(codes: string[]): string {
-  return `Seafarers Crew admin recovery codes\nEach code can be used once.\n\n${codes.join('\n')}\n`
+  return `RL-INDO.COM admin recovery codes\nEach code can be used once.\n\n${codes.join('\n')}\n`
 }
 
 export function RecoveryCodesList({ codes, onDone }: { codes: string[]; onDone: () => void }) {

@@ -1,4 +1,4 @@
-FROM golang:1.27-trixie AS build
+FROM golang:1.27.4-trixie AS build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libvips-dev \
     && rm -rf /var/lib/apt/lists/*

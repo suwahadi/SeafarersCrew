@@ -102,8 +102,8 @@ services:
 
   gotenberg:
     <<: *restart
-    image: gotenberg/gotenberg:8
-    command: ["gotenberg", "--api-timeout=60s", "--chromium-disable-javascript=true", "--chromium-allow-list=file:///tmp/.*"]
+    image: gotenberg/gotenberg:9.10.1
+    command: ["gotenberg", "--api-timeout=60s", "--chromium-disable-javascript=true", "--chromium-allow-list=^file:///tmp/.*"]
     networks: [internal]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]

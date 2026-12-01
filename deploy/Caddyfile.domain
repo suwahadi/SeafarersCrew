@@ -1,0 +1,118 @@
+# Domain Caddyfile for rl-indo.com (activated 2026-11-29).
+# Apex serves the public website + public API (same layout as the IP setup),
+# panel.rl-indo.com serves the admin panel + admin API, and the original IP
+# blocks are kept for direct-IP access, the :8443 admin fallback and the
+# bundled S3 store on :8333 (presigned links use the IP endpoint).
+{
+	email admin@rl-indo.com
+	# Clients never send SNI for an IP address, so pick the IP certificate for them.
+	default_sni 149.41.201.39
+}
+
+(ip_tls) {
+	tls {
+		issuer acme {
+			profile shortlived
+		}
+	}
+}
+
+(security_headers) {
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		-Server
+	}
+}
+
+# Public website, with the public API on the same origin.
+https://rl-indo.com {
+	import security_headers
+	encode zstd gzip
+	header X-Frame-Options "SAMEORIGIN"
+	@internal path /api/revalidate /api/health
+	respond @internal 404
+	handle /api/public/* {
+		reverse_proxy api:8080
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+https://www.rl-indo.com {
+	redir https://rl-indo.com{uri} permanent
+}
+
+# Admin panel.
+https://panel.rl-indo.com {
+	import security_headers
+	encode zstd gzip
+	header X-Frame-Options "DENY"
+	handle /api/admin/* {
+		reverse_proxy api:8080
+	}
+	handle {
+		root * /srv/admin
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# --- Direct IP access (unchanged from Caddyfile.ip) ---
+
+https://149.41.201.39 {
+	import ip_tls
+	import security_headers
+	encode zstd gzip
+	header X-Frame-Options "SAMEORIGIN"
+	@internal path /api/revalidate /api/health
+	respond @internal 404
+	handle /api/public/* {
+		reverse_proxy api:8080
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+https://149.41.201.39:8443 {
+	import ip_tls
+	import security_headers
+	encode zstd gzip
+	header X-Frame-Options "DENY"
+	handle /api/admin/* {
+		reverse_proxy api:8080
+	}
+	handle {
+		root * /srv/admin
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# Bundled S3 store, so presigned download links work in the browser.
+https://149.41.201.39:8333 {
+	import ip_tls
+	reverse_proxy s3:8333
+}
+
+# Bundled S3 store on a subdomain (added 2026-11-29), so presigned download
+# links work on 443 without the raw IP:8333 endpoint.
+https://files.rl-indo.com {
+	reverse_proxy s3:8333
+}
+
+https://www.pembantu.web.id {
+	redir https://pembantu.web.id{uri} permanent
+}
+
+https://pembantu.web.id {
+	encode zstd gzip
+	reverse_proxy pembantu-app:8080
+}

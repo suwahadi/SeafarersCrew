@@ -58,7 +58,7 @@ export function AppLayout() {
         className={`fixed inset-y-0 left-0 z-40 w-72 max-w-[85vw] shrink-0 overflow-y-auto overscroll-contain bg-navy-800 text-navy-100 shadow-xl transition-[transform,visibility] duration-200 ease-out [scrollbar-color:var(--color-navy-600)_transparent] lg:sticky lg:top-0 lg:z-auto lg:h-screen lg:w-64 lg:max-w-none lg:translate-x-0 lg:shadow-none lg:visible ${menuOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'}`}
       >
         <div className="flex items-center justify-between border-b border-navy-700 py-3 pr-3 pl-5 lg:py-4">
-          <span className="text-lg font-semibold tracking-tight text-white">Seafarers Crew</span>
+          <span className="text-lg font-semibold tracking-tight text-white">RL-INDO.COM</span>
           <button
             type="button"
             aria-label="Close menu"
