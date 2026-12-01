@@ -6,12 +6,15 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/suwahadi/seafarerscrew/backend/internal/model"
 )
 
 // Vacancy limits.
 const (
 	MaxVacancyDocuments    = 20
+	MaxVacancyRanks        = 20
 	maxVacancyDocumentName = 100
 	maxVacancyHTML         = 100_000
 )
@@ -22,9 +25,9 @@ var vacancyDepartments = []string{model.DepartmentDeck, model.DepartmentEngine, 
 type Vacancy struct {
 	Title             string   `json:"title"`
 	Slug              string   `json:"slug"`
-	RankID            string   `json:"rank_id"`
+	RankIDs           []string `json:"rank_ids"`
 	VesselTypeID      string   `json:"vessel_type_id"`
-	Department        string   `json:"department"`
+	Departments       []string `json:"departments"`
 	Location          string   `json:"location"`
 	EmploymentType    string   `json:"employment_type"`
 	Duration          string   `json:"duration"`
@@ -40,7 +43,7 @@ type Vacancy struct {
 
 // Validate implements Validator.
 func (r *Vacancy) Validate() map[string]string {
-	Trim(&r.Title, &r.Slug, &r.RankID, &r.VesselTypeID, &r.Department, &r.Location, &r.EmploymentType, &r.Duration, &r.SalaryText, &r.ClosingDate, &r.Status)
+	Trim(&r.Title, &r.Slug, &r.VesselTypeID, &r.Location, &r.EmploymentType, &r.Duration, &r.SalaryText, &r.ClosingDate, &r.Status)
 	if r.EmploymentType == "" {
 		r.EmploymentType = model.EmploymentContract
 	}
@@ -49,18 +52,15 @@ func (r *Vacancy) Validate() map[string]string {
 	}
 	e := Errors{}
 	v := model.Vacancy{
-		Title: r.Title, Slug: r.Slug, Department: r.Department, Location: r.Location, EmploymentType: r.EmploymentType,
+		Title: r.Title, Slug: r.Slug, Location: r.Location, EmploymentType: r.EmploymentType,
 		Duration: r.Duration, SalaryText: r.SalaryText, DescriptionHTML: r.DescriptionHTML, RequirementsHTML: r.RequirementsHTML,
 		Status: r.Status,
 	}
 	e.Required("title", r.Title, 200)
 	e.MaxLen("slug", r.Slug, 80)
-	v.RankID = e.RequiredUUID("rank_id", r.RankID)
+	v.Ranks = vacancyRanks(e, r.RankIDs)
 	v.VesselTypeID = e.UUID("vessel_type_id", r.VesselTypeID)
-	if r.Department == "" {
-		e["department"] = "This field is required."
-	}
-	e.OneOf("department", r.Department, vacancyDepartments...)
+	v.Departments = vacancyDepartmentList(e, r.Departments)
 	e.OneOf("employment_type", r.EmploymentType, model.EmploymentContract, model.EmploymentPermanent)
 	e.OneOf("status", r.Status, model.VacancyDraft, model.VacancyOpen, model.VacancyClosed)
 	e.MaxLen("location", r.Location, 120)
@@ -76,6 +76,47 @@ func (r *Vacancy) Validate() map[string]string {
 	v.RequiredDocuments = requiredDocuments(e, r.RequiredDocuments)
 	r.parsed = v
 	return e
+}
+
+func vacancyRanks(e Errors, in []string) []model.Option {
+	out := make([]model.Option, 0, len(in))
+	seen := map[uuid.UUID]bool{}
+	for _, raw := range in {
+		id, err := uuid.Parse(strings.TrimSpace(raw))
+		if err != nil {
+			e["rank_ids"] = "Contains an invalid identifier."
+			return nil
+		}
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, model.Option{ID: id})
+		}
+	}
+	switch {
+	case len(out) == 0:
+		e["rank_ids"] = "Choose at least one rank."
+	case len(out) > MaxVacancyRanks:
+		e["rank_ids"] = fmt.Sprintf("At most %d ranks are allowed.", MaxVacancyRanks)
+	}
+	return out
+}
+
+func vacancyDepartmentList(e Errors, in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for _, d := range in {
+		d = strings.TrimSpace(d)
+		if d == "" || seen[d] {
+			continue
+		}
+		e.OneOf("departments", d, vacancyDepartments...)
+		seen[d] = true
+		out = append(out, d)
+	}
+	if len(out) == 0 {
+		e["departments"] = "Choose at least one department."
+	}
+	return out
 }
 
 func requiredDocuments(e Errors, in []string) []string {

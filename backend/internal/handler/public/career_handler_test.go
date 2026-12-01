@@ -223,8 +223,8 @@ type stubVacancies struct {
 func (s *stubVacancies) PublicList(_ context.Context, q model.PublicVacancyQuery) (repository.Page[model.Vacancy], error) {
 	s.query = q
 	closing := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
-	v := model.Vacancy{PublicID: "VAC222222", Title: "Chief Officer", Slug: "chief-officer", RankID: uuid.New(), RankName: "Chief Officer",
-		Department: "deck", Location: "Singapore", EmploymentType: "contract", ClosingDate: &closing, DescriptionHTML: "<p>secret list payload</p>"}
+	v := model.Vacancy{PublicID: "VAC222222", Title: "Chief Officer", Slug: "chief-officer", Ranks: []model.Option{{ID: uuid.New(), Name: "Chief Officer"}},
+		Departments: []string{"deck"}, Location: "Singapore", EmploymentType: "contract", ClosingDate: &closing, DescriptionHTML: "<p>secret list payload</p>"}
 	return repository.Page[model.Vacancy]{Items: []model.Vacancy{v}, Total: 31}, s.err
 }
 
@@ -269,7 +269,7 @@ func TestVacancyIndexParsesFiltersAndReturnsCards(t *testing.T) {
 	require.Len(t, out.Data, 1)
 	assert.Equal(t, resourceMeta{Page: 2, PerPage: 48, Total: 31}, out.Meta)
 	card := out.Data[0]
-	for _, key := range []string{"id", "title", "slug", "rank", "vessel_type", "department", "location", "employment_type", "closing_date"} {
+	for _, key := range []string{"id", "title", "slug", "ranks", "vessel_type", "departments", "location", "employment_type", "closing_date"} {
 		assert.Contains(t, card, key)
 	}
 	assert.Equal(t, "2026-11-30", card["closing_date"])

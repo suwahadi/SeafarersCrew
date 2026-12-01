@@ -217,16 +217,35 @@ func (s *VacancyService) published(ctx context.Context, tags ...string) {
 	}
 }
 
+func (s *VacancyService) checkRanks(ctx context.Context, ranks []model.Option, cur *model.Vacancy, fields map[string]string) error {
+	kept := map[uuid.UUID]bool{}
+	if cur != nil {
+		for _, r := range cur.Ranks {
+			kept[r.ID] = true
+		}
+	}
+	for _, r := range ranks {
+		if kept[r.ID] {
+			continue
+		}
+		ok, err := s.store.RankActive(ctx, r.ID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			fields["rank_ids"] = "Choose active ranks only."
+			return nil
+		}
+	}
+	return nil
+}
+
 func (s *VacancyService) prepare(ctx context.Context, in model.Vacancy, cur *model.Vacancy) (model.Vacancy, error) {
 	v := in
 	v.Title = strings.TrimSpace(v.Title)
 	fields := map[string]string{}
-	if cur == nil || v.RankID != cur.RankID {
-		if ok, err := s.store.RankActive(ctx, v.RankID); err != nil {
-			return model.Vacancy{}, err
-		} else if !ok {
-			fields["rank_id"] = "Choose an active rank."
-		}
+	if err := s.checkRanks(ctx, v.Ranks, cur, fields); err != nil {
+		return model.Vacancy{}, err
 	}
 	if v.VesselTypeID != nil && (cur == nil || cur.VesselTypeID == nil || *v.VesselTypeID != *cur.VesselTypeID) {
 		if ok, err := s.store.VesselTypeActive(ctx, *v.VesselTypeID); err != nil {

@@ -53,11 +53,10 @@ type Vacancy struct {
 	PublicID             string
 	Title                string
 	Slug                 string
-	RankID               uuid.UUID
-	RankName             string
+	Ranks                []Option
 	VesselTypeID         *uuid.UUID
 	VesselTypeName       string
-	Department           string
+	Departments          []string
 	Location             string
 	EmploymentType       string
 	Duration             string

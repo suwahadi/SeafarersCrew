@@ -179,7 +179,7 @@ func TestPublicHomeMapsSectionsAndKeepsEmptyListsAsArrays(t *testing.T) {
 		Page:      &model.Page{Title: "Home", IntroHTML: "<p>Welcome</p>"},
 		Sections:  []string{"hero", "news"},
 		Autoplay:  6,
-		Vacancies: []model.Vacancy{{PublicID: "VACAAAAA1", Title: "Master", Slug: "master", RankName: "Master", VesselTypeID: &vesselType, VesselTypeName: "AHTS", Location: "Batam", ClosingDate: &closing}, {Slug: "no-close"}},
+		Vacancies: []model.Vacancy{{PublicID: "VACAAAAA1", Title: "Master", Slug: "master", Ranks: []model.Option{{Name: "Master"}}, VesselTypeID: &vesselType, VesselTypeName: "AHTS", Location: "Batam", ClosingDate: &closing}, {Slug: "no-close"}},
 	}, testURLs{})
 
 	body := toJSON(t, home)
@@ -194,7 +194,7 @@ func TestPublicHomeMapsSectionsAndKeepsEmptyListsAsArrays(t *testing.T) {
 	assert.Equal(t, "2026-11-05", first["closing_date"])
 	assert.Equal(t, "VACAAAAA1", first["id"])
 	assert.Equal(t, "AHTS", first["vessel_type"].(map[string]any)["name"])
-	assert.Equal(t, "Master", first["rank"].(map[string]any)["name"])
+	assert.Equal(t, "Master", first["ranks"].([]any)[0].(map[string]any)["name"])
 	assert.Nil(t, vacancies[1].(map[string]any)["closing_date"])
 }
 

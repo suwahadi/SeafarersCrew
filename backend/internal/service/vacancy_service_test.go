@@ -154,7 +154,7 @@ func newVacancyFixture(t *testing.T) *vacancyFixture {
 }
 
 func (f *vacancyFixture) input(title, status string) model.Vacancy {
-	return model.Vacancy{Title: title, RankID: f.rank, Department: model.DepartmentDeck, EmploymentType: model.EmploymentContract, Status: status}
+	return model.Vacancy{Title: title, Ranks: []model.Option{{ID: f.rank}}, Departments: []string{model.DepartmentDeck}, EmploymentType: model.EmploymentContract, Status: status}
 }
 
 func day(y int, m time.Month, d int) *time.Time {
@@ -211,7 +211,7 @@ func TestCreateVacancyRequiresActiveReferences(t *testing.T) {
 		mutate func(*model.Vacancy)
 		field  string
 	}{
-		{"unknown rank", func(v *model.Vacancy) { v.RankID = uuid.New() }, "rank_id"},
+		{"unknown rank", func(v *model.Vacancy) { v.Ranks = append(v.Ranks, model.Option{ID: uuid.New()}) }, "rank_ids"},
 		{"inactive vessel type", func(v *model.Vacancy) { v.VesselTypeID = &missingVessel }, "vessel_type_id"},
 	}
 	for _, tc := range tests {

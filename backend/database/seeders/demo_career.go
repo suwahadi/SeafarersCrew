@@ -79,7 +79,7 @@ func seedDemoVacancies(ctx context.Context, d *demoRun, _ *rand.Rand) error {
 			closing = d.today.AddDate(0, 0, -v.closingInDays)
 		}
 		in := model.Vacancy{
-			Title: v.title, RankID: rank.ID, VesselTypeID: &typeID, Department: v.department, Location: v.location,
+			Title: v.title, Ranks: []model.Option{{ID: rank.ID}}, VesselTypeID: &typeID, Departments: []string{v.department}, Location: v.location,
 			EmploymentType: model.EmploymentContract, Duration: v.duration, SalaryText: v.salary,
 			DescriptionHTML: vacancyDescription(v, rank.Name), RequirementsHTML: vacancyRequirements(), RequiredDocuments: v.documents,
 			ClosingDate: &closing, Status: model.VacancyOpen,
@@ -164,7 +164,8 @@ func (d *demoRun) vacancyIDs(ctx context.Context) ([]demoVacancy, error) {
 	for i, v := range demoVacancies {
 		titles[i] = v.title
 	}
-	rows, err := d.Pool.Query(ctx, `SELECT id, rank_id, title FROM vacancies WHERE title = ANY($1) AND deleted_at IS NULL`, titles)
+	rows, err := d.Pool.Query(ctx, `SELECT v.id, (SELECT vr.rank_id FROM vacancy_ranks vr WHERE vr.vacancy_id = v.id ORDER BY vr.position LIMIT 1), v.title
+		FROM vacancies v WHERE v.title = ANY($1) AND v.deleted_at IS NULL`, titles)
 	if err != nil {
 		return nil, fmt.Errorf("load demo vacancies: %w", err)
 	}

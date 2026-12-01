@@ -108,8 +108,9 @@ func TestPublicContentListsOnlyOpenVacanciesNotPastTheirClosingDate(t *testing.T
 		if deleted {
 			del = today
 		}
-		exec(t, `INSERT INTO vacancies (public_id, title, slug, rank_id, vessel_type_id, location, status, closing_date, deleted_at)
-			VALUES ($1, $2, $2, $3, $4, 'Batam', $5, $6, $7)`, pid, slug, rank, vt, status, closing, del)
+		exec(t, `WITH v AS (INSERT INTO vacancies (public_id, title, slug, vessel_type_id, departments, location, status, closing_date, deleted_at)
+			VALUES ($1, $2, $2, $4, '{deck}', 'Batam', $5, $6, $7) RETURNING id)
+			INSERT INTO vacancy_ranks (vacancy_id, rank_id, position) SELECT id, $3, 1 FROM v`, pid, slug, rank, vt, status, closing, del)
 	}
 	insert("VACAAAAA1", "open-no-close", "open", nil, false)
 	insert("VACAAAAA2", "open-today", "open", today, false)
@@ -124,7 +125,8 @@ func TestPublicContentListsOnlyOpenVacanciesNotPastTheirClosingDate(t *testing.T
 	require.Len(t, cards, 2)
 	slugs := []string{cards[0].Slug, cards[1].Slug}
 	assert.ElementsMatch(t, []string{"open-no-close", "open-today"}, slugs)
-	assert.Equal(t, "Master", cards[0].RankName)
+	assert.Equal(t, "Master", cards[0].Ranks[0].Name)
+	assert.Equal(t, []string{"deck"}, cards[0].Departments)
 	assert.Equal(t, "AHTS", cards[0].VesselTypeName)
 
 	limited, err := public.OpenVacancies(ctx, today, 1)

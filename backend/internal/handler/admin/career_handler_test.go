@@ -84,7 +84,7 @@ func send(h http.Handler, method, url, body string) *httptest.ResponseRecorder {
 func TestStoreVacancyParsesBody(t *testing.T) {
 	s := &stubVacancyService{}
 	rank, vessel := uuid.New(), uuid.New()
-	body := `{"title":" Chief Officer ","slug":"","rank_id":"` + rank.String() + `","vessel_type_id":"` + vessel.String() + `","department":"deck",
+	body := `{"title":" Chief Officer ","slug":"","rank_ids":["` + rank.String() + `"],"vessel_type_id":"` + vessel.String() + `","departments":["deck"],
 		"location":"Singapore","employment_type":"permanent","duration":"6 months","salary_text":"USD 5,000","description_html":"<p>x</p>",
 		"requirements_html":"<p>y</p>","required_documents":[" Passport ","","COC"],"closing_date":"2026-12-31","status":"open"}`
 
@@ -92,7 +92,8 @@ func TestStoreVacancyParsesBody(t *testing.T) {
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	assert.Equal(t, "Chief Officer", s.created.Title)
-	assert.Equal(t, rank, s.created.RankID)
+	assert.Equal(t, []model.Option{{ID: rank}}, s.created.Ranks)
+	assert.Equal(t, []string{"deck"}, s.created.Departments)
 	assert.Equal(t, vessel, *s.created.VesselTypeID)
 	assert.Equal(t, []string{"Passport", "COC"}, s.created.RequiredDocuments)
 	assert.Equal(t, time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC), *s.created.ClosingDate)
@@ -106,9 +107,22 @@ func TestStoreVacancyParsesBody(t *testing.T) {
 	assert.Equal(t, []any{"Passport", "COC"}, out.Data["required_documents"])
 }
 
+func TestStoreVacancyAcceptsSeveralRanksAndDepartments(t *testing.T) {
+	s := &stubVacancyService{}
+	first, second := uuid.New(), uuid.New()
+	body := `{"title":"Deck and engine ratings","rank_ids":["` + first.String() + `","` + second.String() + `","` + first.String() + `"],
+		"departments":["deck","engine","deck"]}`
+
+	rec := send(vacancyRouter(NewVacancyHandler(s)), http.MethodPost, "/vacancies", body)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	assert.Equal(t, []model.Option{{ID: first}, {ID: second}}, s.created.Ranks)
+	assert.Equal(t, []string{"deck", "engine"}, s.created.Departments)
+}
+
 func TestStoreVacancyAppliesDefaults(t *testing.T) {
 	s := &stubVacancyService{}
-	body := `{"title":"Master","rank_id":"` + uuid.NewString() + `","department":"engine"}`
+	body := `{"title":"Master","rank_ids":["` + uuid.NewString() + `"],"departments":["engine"]}`
 
 	rec := send(vacancyRouter(NewVacancyHandler(s)), http.MethodPost, "/vacancies", body)
 
@@ -127,18 +141,18 @@ func TestStoreVacancyValidation(t *testing.T) {
 		body  string
 		field string
 	}{
-		{"missing title", `{"rank_id":"` + rank + `","department":"deck"}`, "title"},
-		{"missing rank", `{"title":"x","department":"deck"}`, "rank_id"},
-		{"invalid rank", `{"title":"x","rank_id":"abc","department":"deck"}`, "rank_id"},
-		{"missing department", `{"title":"x","rank_id":"` + rank + `"}`, "department"},
-		{"unknown department", `{"title":"x","rank_id":"` + rank + `","department":"bridge"}`, "department"},
-		{"unknown employment type", `{"title":"x","rank_id":"` + rank + `","department":"deck","employment_type":"gig"}`, "employment_type"},
-		{"unknown status", `{"title":"x","rank_id":"` + rank + `","department":"deck","status":"published"}`, "status"},
-		{"malformed closing date", `{"title":"x","rank_id":"` + rank + `","department":"deck","closing_date":"31/12/2026"}`, "closing_date"},
-		{"title too long", `{"title":"` + strings.Repeat("a", 201) + `","rank_id":"` + rank + `","department":"deck"}`, "title"},
-		{"too many required documents", `{"title":"x","rank_id":"` + rank + `","department":"deck","required_documents":[` +
+		{"missing title", `{"rank_ids":["` + rank + `"],"departments":["deck"]}`, "title"},
+		{"missing rank", `{"title":"x","departments":["deck"]}`, "rank_ids"},
+		{"invalid rank", `{"title":"x","rank_ids":["abc"],"departments":["deck"]}`, "rank_ids"},
+		{"missing department", `{"title":"x","rank_ids":["` + rank + `"]}`, "departments"},
+		{"unknown department", `{"title":"x","rank_ids":["` + rank + `"],"departments":["bridge"]}`, "departments"},
+		{"unknown employment type", `{"title":"x","rank_ids":["` + rank + `"],"departments":["deck"],"employment_type":"gig"}`, "employment_type"},
+		{"unknown status", `{"title":"x","rank_ids":["` + rank + `"],"departments":["deck"],"status":"published"}`, "status"},
+		{"malformed closing date", `{"title":"x","rank_ids":["` + rank + `"],"departments":["deck"],"closing_date":"31/12/2026"}`, "closing_date"},
+		{"title too long", `{"title":"` + strings.Repeat("a", 201) + `","rank_ids":["` + rank + `"],"departments":["deck"]}`, "title"},
+		{"too many required documents", `{"title":"x","rank_ids":["` + rank + `"],"departments":["deck"],"required_documents":[` +
 			strings.TrimSuffix(strings.Repeat(`"d",`, 21), ",") + `]}`, "required_documents"},
-		{"required document too long", `{"title":"x","rank_id":"` + rank + `","department":"deck","required_documents":["` + strings.Repeat("a", 101) + `"]}`, "required_documents"},
+		{"required document too long", `{"title":"x","rank_ids":["` + rank + `"],"departments":["deck"],"required_documents":["` + strings.Repeat("a", 101) + `"]}`, "required_documents"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -153,7 +167,7 @@ func TestStoreVacancyValidation(t *testing.T) {
 
 func TestStoreVacancyAcceptsTwentyRequiredDocuments(t *testing.T) {
 	s := &stubVacancyService{}
-	body := `{"title":"x","rank_id":"` + uuid.NewString() + `","department":"deck","required_documents":[` + strings.TrimSuffix(strings.Repeat(`"d",`, 20), ",") + `]}`
+	body := `{"title":"x","rank_ids":["` + uuid.NewString() + `"],"departments":["deck"],"required_documents":[` + strings.TrimSuffix(strings.Repeat(`"d",`, 20), ",") + `]}`
 
 	rec := send(vacancyRouter(NewVacancyHandler(s)), http.MethodPost, "/vacancies", body)
 
@@ -204,7 +218,7 @@ func TestVacancyStatusUpdateDeleteAndNotFound(t *testing.T) {
 	s.getError = apperr.NotFound("Vacancy")
 	assert.Equal(t, http.StatusNotFound, send(h, http.MethodGet, "/vacancies/VAC999999", "").Code)
 
-	rec = send(h, http.MethodPut, "/vacancies/VAC222222", `{"title":"x","rank_id":"`+uuid.NewString()+`","department":"deck"}`)
+	rec = send(h, http.MethodPut, "/vacancies/VAC222222", `{"title":"x","rank_ids":["`+uuid.NewString()+`"],"departments":["deck"]}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Equal(t, "x", s.updated.Title)
 }

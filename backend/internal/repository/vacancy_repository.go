@@ -25,11 +25,15 @@ func NewVacancyRepository(pool *pgxpool.Pool) *VacancyRepository {
 
 const vacancyFrom = `
 FROM vacancies v
-JOIN ranks r ON r.id = v.rank_id
 LEFT JOIN vessel_types vt ON vt.id = v.vessel_type_id`
 
-const vacancyIdentity = `v.id, v.public_id, v.title, v.slug, v.rank_id, r.name, v.vessel_type_id, coalesce(vt.name, ''),
-	coalesce(v.department, ''), v.location, v.employment_type, v.duration, v.salary_text,`
+const vacancyRanksJSON = `coalesce((SELECT json_agg(json_build_object('id', r.id, 'name', r.name, 'short_code', r.short_code) ORDER BY vr.position)
+	FROM vacancy_ranks vr JOIN ranks r ON r.id = vr.rank_id WHERE vr.vacancy_id = v.id), '[]'::json)`
+
+const vacancyFirstRankName = `(SELECT r.name FROM vacancy_ranks vr JOIN ranks r ON r.id = vr.rank_id WHERE vr.vacancy_id = v.id ORDER BY vr.position LIMIT 1)`
+
+const vacancyIdentity = `v.id, v.public_id, v.title, v.slug, ` + vacancyRanksJSON + `, v.vessel_type_id, coalesce(vt.name, ''),
+	v.departments, v.location, v.employment_type, v.duration, v.salary_text,`
 
 const vacancyTimes = `v.closing_date, v.status, v.published_at,`
 
@@ -44,28 +48,68 @@ const vacancyDetailColumns = vacancyIdentity + ` v.description_html, v.requireme
 const vacancyCardColumns = vacancyIdentity + ` '', '', '[]'::jsonb, ` + vacancyTimes + `
 	0, 0, v.created_at, v.updated_at`
 
+type vacancyRankJSON struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	ShortCode string    `json:"short_code"`
+}
+
+func vacancyRankOptions(rows []vacancyRankJSON) []model.Option {
+	out := make([]model.Option, len(rows))
+	for i, r := range rows {
+		out[i] = model.Option{ID: r.ID, Name: r.Name, ShortCode: r.ShortCode}
+	}
+	return out
+}
+
 func scanVacancy(row pgx.Row) (model.Vacancy, error) {
 	var v model.Vacancy
-	err := row.Scan(&v.ID, &v.PublicID, &v.Title, &v.Slug, &v.RankID, &v.RankName, &v.VesselTypeID, &v.VesselTypeName,
-		&v.Department, &v.Location, &v.EmploymentType, &v.Duration, &v.SalaryText, &v.DescriptionHTML, &v.RequirementsHTML,
+	var ranks []vacancyRankJSON
+	err := row.Scan(&v.ID, &v.PublicID, &v.Title, &v.Slug, &ranks, &v.VesselTypeID, &v.VesselTypeName,
+		&v.Departments, &v.Location, &v.EmploymentType, &v.Duration, &v.SalaryText, &v.DescriptionHTML, &v.RequirementsHTML,
 		&v.RequiredDocuments, &v.ClosingDate, &v.Status, &v.PublishedAt, &v.ApplicationsCount, &v.NewApplicationsCount,
 		&v.CreatedAt, &v.UpdatedAt)
 	if v.RequiredDocuments == nil {
 		v.RequiredDocuments = []string{}
 	}
+	if v.Departments == nil {
+		v.Departments = []string{}
+	}
+	v.Ranks = vacancyRankOptions(ranks)
 	return v, notFound(err)
+}
+
+func saveVacancyRanks(ctx context.Context, tx pgx.Tx, vacancyID uuid.UUID, ranks []model.Option) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM vacancy_ranks WHERE vacancy_id = $1`, vacancyID); err != nil {
+		return fmt.Errorf("clear vacancy ranks: %w", err)
+	}
+	ids := make([]uuid.UUID, len(ranks))
+	for i, r := range ranks {
+		ids[i] = r.ID
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO vacancy_ranks (vacancy_id, rank_id, position)
+		SELECT $1, id, ord FROM unnest($2::uuid[]) WITH ORDINALITY AS t(id, ord)`, vacancyID, ids); err != nil {
+		return fmt.Errorf("save vacancy ranks: %w", err)
+	}
+	return nil
 }
 
 // Create inserts a vacancy.
 func (r *VacancyRepository) Create(ctx context.Context, v model.Vacancy, publicID string) (uuid.UUID, error) {
 	var id uuid.UUID
-	err := r.pool.QueryRow(ctx, `INSERT INTO vacancies (public_id, title, slug, rank_id, vessel_type_id, department, location,
-		employment_type, duration, salary_text, description_html, requirements_html, required_documents, closing_date, status, published_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`,
-		publicID, v.Title, v.Slug, v.RankID, v.VesselTypeID, v.Department, v.Location, v.EmploymentType, v.Duration,
-		v.SalaryText, v.DescriptionHTML, v.RequirementsHTML, v.RequiredDocuments, v.ClosingDate, v.Status, v.PublishedAt).Scan(&id)
+	err := InTx(ctx, r.pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `INSERT INTO vacancies (public_id, title, slug, vessel_type_id, departments, location,
+			employment_type, duration, salary_text, description_html, requirements_html, required_documents, closing_date, status, published_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+			publicID, v.Title, v.Slug, v.VesselTypeID, vacancyDepartments(v), v.Location, v.EmploymentType, v.Duration,
+			v.SalaryText, v.DescriptionHTML, v.RequirementsHTML, v.RequiredDocuments, v.ClosingDate, v.Status, v.PublishedAt).Scan(&id)
+		if err != nil {
+			return fmt.Errorf("insert vacancy: %w", err)
+		}
+		return saveVacancyRanks(ctx, tx, id, v.Ranks)
+	})
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("insert vacancy: %w", err)
+		return uuid.Nil, err
 	}
 	return id, nil
 }
@@ -73,13 +117,16 @@ func (r *VacancyRepository) Create(ctx context.Context, v model.Vacancy, publicI
 // Update replaces the editable fields of a vacancy and stores redirect in the same transaction when given.
 func (r *VacancyRepository) Update(ctx context.Context, v model.Vacancy, redirect *model.Redirect) error {
 	return InTx(ctx, r.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE vacancies SET title = $2, slug = $3, rank_id = $4, vessel_type_id = $5, department = $6,
-			location = $7, employment_type = $8, duration = $9, salary_text = $10, description_html = $11, requirements_html = $12,
-			required_documents = $13, closing_date = $14, status = $15, published_at = $16
+		tag, err := tx.Exec(ctx, `UPDATE vacancies SET title = $2, slug = $3, vessel_type_id = $4, departments = $5,
+			location = $6, employment_type = $7, duration = $8, salary_text = $9, description_html = $10, requirements_html = $11,
+			required_documents = $12, closing_date = $13, status = $14, published_at = $15
 			WHERE id = $1 AND deleted_at IS NULL`,
-			v.ID, v.Title, v.Slug, v.RankID, v.VesselTypeID, v.Department, v.Location, v.EmploymentType, v.Duration,
+			v.ID, v.Title, v.Slug, v.VesselTypeID, vacancyDepartments(v), v.Location, v.EmploymentType, v.Duration,
 			v.SalaryText, v.DescriptionHTML, v.RequirementsHTML, v.RequiredDocuments, v.ClosingDate, v.Status, v.PublishedAt)
 		if err := affectedOne(tag, err, "update vacancy"); err != nil {
+			return err
+		}
+		if err := saveVacancyRanks(ctx, tx, v.ID, v.Ranks); err != nil {
 			return err
 		}
 		if redirect == nil {
@@ -152,13 +199,13 @@ func vacancyWhere(f model.VacancyFilter) *Where {
 		w.Add(`v.status = ANY(%s)`, f.Statuses)
 	}
 	if len(f.RankIDs) > 0 {
-		w.Add(`v.rank_id = ANY(%s)`, f.RankIDs)
+		w.Add(`EXISTS (SELECT 1 FROM vacancy_ranks vr WHERE vr.vacancy_id = v.id AND vr.rank_id = ANY(%s))`, f.RankIDs)
 	}
 	if len(f.VesselTypeIDs) > 0 {
 		w.Add(`v.vessel_type_id = ANY(%s)`, f.VesselTypeIDs)
 	}
 	if len(f.Departments) > 0 {
-		w.Add(`v.department = ANY(%s)`, f.Departments)
+		w.Add(`v.departments && %s::text[]`, f.Departments)
 	}
 	return w
 }
@@ -171,7 +218,7 @@ func (r *VacancyRepository) List(ctx context.Context, f model.VacancyFilter, lim
 		return page, fmt.Errorf("count vacancies: %w", err)
 	}
 	cols := map[string]string{
-		"id": "v.public_id", "title": "v.title", "status": "v.status", "department": "v.department", "rank": "r.name",
+		"id": "v.public_id", "title": "v.title", "status": "v.status", "department": "v.departments[1]", "rank": vacancyFirstRankName,
 		"closing_date": "v.closing_date", "published_at": "v.published_at", "created_at": "v.created_at",
 		"applications_count": "(SELECT count(*) FROM applicants a WHERE a.vacancy_id = v.id AND a.deleted_at IS NULL)",
 	}
@@ -190,16 +237,17 @@ func openVacancyWhere(f model.PublicVacancyFilter) *Where {
 	w.Add(`v.deleted_at IS NULL AND v.status = 'open' AND (v.closing_date IS NULL OR v.closing_date >= %s)`, f.Today)
 	if f.Q != "" {
 		p := LikePattern(f.Q)
-		w.Add(`(v.title ILIKE %[1]s OR r.name ILIKE %[1]s OR v.description_html ILIKE %[1]s)`, p)
+		w.Add(`(v.title ILIKE %[1]s OR v.description_html ILIKE %[1]s OR EXISTS (SELECT 1 FROM vacancy_ranks vr
+			JOIN ranks r ON r.id = vr.rank_id WHERE vr.vacancy_id = v.id AND r.name ILIKE %[1]s))`, p)
 	}
 	if f.RankID != nil {
-		w.Add(`v.rank_id = %s`, *f.RankID)
+		w.Add(`EXISTS (SELECT 1 FROM vacancy_ranks vr WHERE vr.vacancy_id = v.id AND vr.rank_id = %s)`, *f.RankID)
 	}
 	if f.VesselTypeID != nil {
 		w.Add(`v.vessel_type_id = %s`, *f.VesselTypeID)
 	}
 	if f.Department != "" {
-		w.Add(`v.department = %s`, f.Department)
+		w.Add(`%s = ANY(v.departments)`, f.Department)
 	}
 	if f.Location != "" {
 		w.Add(`lower(v.location) = lower(%s)`, f.Location)
@@ -231,7 +279,8 @@ func (r *VacancyRepository) FilterOptions(ctx context.Context, today time.Time) 
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		rows, err := r.pool.Query(gctx, `SELECT DISTINCT r.id, r.name, r.short_code, r.sort_order FROM vacancies v
-			JOIN ranks r ON r.id = v.rank_id WHERE `+open+` ORDER BY r.sort_order, r.name`, today)
+			JOIN vacancy_ranks vr ON vr.vacancy_id = v.id JOIN ranks r ON r.id = vr.rank_id
+			WHERE `+open+` ORDER BY r.sort_order, r.name`, today)
 		if err != nil {
 			return fmt.Errorf("list vacancy ranks: %w", err)
 		}
@@ -248,8 +297,8 @@ func (r *VacancyRepository) FilterOptions(ctx context.Context, today time.Time) 
 		return err
 	})
 	g.Go(func() error {
-		rows, err := r.pool.Query(gctx, `SELECT DISTINCT v.department FROM vacancies v
-			WHERE `+open+` AND v.department IS NOT NULL ORDER BY v.department`, today)
+		rows, err := r.pool.Query(gctx, `SELECT DISTINCT d FROM vacancies v, unnest(v.departments) AS d
+			WHERE `+open+` ORDER BY d`, today)
 		if err != nil {
 			return fmt.Errorf("list vacancy departments: %w", err)
 		}
@@ -282,4 +331,11 @@ func scanString(row pgx.Row) (string, error) {
 	var s string
 	err := row.Scan(&s)
 	return s, err
+}
+
+func vacancyDepartments(v model.Vacancy) []string {
+	if v.Departments == nil {
+		return []string{}
+	}
+	return v.Departments
 }

@@ -41,7 +41,7 @@ func date(t *testing.T, s string) time.Time {
 func newVacancy(w careerWorld, title, slug, status string) model.Vacancy {
 	now := time.Now().UTC()
 	v := model.Vacancy{
-		Title: title, Slug: slug, RankID: w.master, Department: model.DepartmentDeck, Location: "Singapore",
+		Title: title, Slug: slug, Ranks: []model.Option{{ID: w.master}}, Departments: []string{model.DepartmentDeck}, Location: "Singapore",
 		EmploymentType: model.EmploymentContract, RequiredDocuments: []string{"Passport"}, Status: status,
 	}
 	if status != model.VacancyDraft {
@@ -109,7 +109,7 @@ func TestVacancyListCountsApplicationsAndFilters(t *testing.T) {
 	open.VesselTypeID = &w.tanker
 	openID := createVacancy(t, repo, open, "VAC222222")
 	eng := newVacancy(w, "Chief Engineer", "chief-engineer", model.VacancyDraft)
-	eng.RankID, eng.Department = w.engineer, model.DepartmentEngine
+	eng.Ranks, eng.Departments = []model.Option{{ID: w.engineer}}, []string{model.DepartmentEngine}
 	createVacancy(t, repo, eng, "VAC333333")
 	applicants := repository.NewApplicantRepository(testDB)
 	for i, email := range []string{"a@example.com", "b@example.com"} {
@@ -170,7 +170,7 @@ func TestListOpenOnlyReturnsVacanciesAcceptingApplications(t *testing.T) {
 	forever.DescriptionHTML = "<p>Command a product tanker</p>"
 	createVacancy(t, repo, forever, "VAC222222")
 	lastDay := newVacancy(w, "Chief Engineer", "chief-engineer", model.VacancyOpen)
-	lastDay.RankID, lastDay.Department, lastDay.Location, lastDay.ClosingDate = w.engineer, model.DepartmentEngine, "Rotterdam", &today
+	lastDay.Ranks, lastDay.Departments, lastDay.Location, lastDay.ClosingDate = []model.Option{{ID: w.engineer}}, []string{model.DepartmentEngine}, "Rotterdam", &today
 	createVacancy(t, repo, lastDay, "VAC333333")
 	expired := newVacancy(w, "Expired", "expired", model.VacancyOpen)
 	expired.ClosingDate = &yesterday
@@ -227,7 +227,7 @@ func TestFilterOptionsListOnlyValuesUsedByOpenVacancies(t *testing.T) {
 	open.VesselTypeID = &w.tanker
 	createVacancy(t, repo, open, "VAC222222")
 	hidden := newVacancy(w, "Chief Engineer", "chief-engineer", model.VacancyDraft)
-	hidden.RankID, hidden.Department, hidden.Location, hidden.VesselTypeID = w.engineer, model.DepartmentEngine, "Rotterdam", &w.tug
+	hidden.Ranks, hidden.Departments, hidden.Location, hidden.VesselTypeID = []model.Option{{ID: w.engineer}}, []string{model.DepartmentEngine}, "Rotterdam", &w.tug
 	createVacancy(t, repo, hidden, "VAC333333")
 
 	got, err := repo.FilterOptions(ctx, today)
@@ -388,8 +388,10 @@ func TestApplicantListFiltersAndStageCounts(t *testing.T) {
 		require.NoError(t, repo.Create(ctx, n))
 	}
 	exec(t, `UPDATE applicants SET stage = 'screening' WHERE public_id = 'APP333333'`)
+	exec(t, `UPDATE applicants SET created_at = '2026-10-10T10:00:00Z' WHERE public_id = 'APP222222'`)
+	exec(t, `UPDATE applicants SET created_at = '2026-10-20T10:00:00Z' WHERE public_id = 'APP333333'`)
 	exec(t, `UPDATE applicants SET created_at = '2026-09-01T10:00:00Z' WHERE public_id = 'APP444444'`)
-	from, before := date(t, "2026-10-01").UTC(), date(t, "2026-12-01").UTC()
+	from, before := date(t, "2026-10-01").UTC(), date(t, "2026-11-01").UTC()
 
 	tests := []struct {
 		name   string
@@ -483,4 +485,48 @@ func TestContactInboxFlagsAndFilters(t *testing.T) {
 	got, err := repo.Get(ctx, first.ID)
 	require.NoError(t, err)
 	assert.False(t, got.IsRead, "viewing a message does not mark it read")
+}
+
+func TestVacancyWithSeveralRanksAndDepartmentsMatchesEachOfThem(t *testing.T) {
+	w := setupCareerWorld(t)
+	ctx := context.Background()
+	repo := repository.NewVacancyRepository(testDB)
+	today := date(t, "2026-10-21")
+
+	mixed := newVacancy(w, "Officers Pool", "officers-pool", model.VacancyOpen)
+	mixed.Ranks = []model.Option{{ID: w.engineer}, {ID: w.master}}
+	mixed.Departments = []string{model.DepartmentEngine, model.DepartmentDeck}
+	id := createVacancy(t, repo, mixed, "VAC222222")
+
+	got, err := repo.GetByID(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, got.Ranks, 2)
+	assert.Equal(t, []string{"Chief Engineer", "Master"}, []string{got.Ranks[0].Name, got.Ranks[1].Name}, "ranks keep the order they were chosen in")
+	assert.Equal(t, []string{model.DepartmentEngine, model.DepartmentDeck}, got.Departments)
+
+	for _, f := range []model.PublicVacancyFilter{
+		{RankID: &w.master}, {RankID: &w.engineer}, {Department: model.DepartmentDeck}, {Department: model.DepartmentEngine}, {Q: "chief engineer"},
+	} {
+		f.Today = today
+		page, err := repo.ListOpen(ctx, f, 20, 0)
+		require.NoError(t, err)
+		assert.Equal(t, 1, page.Total, "%+v", f)
+	}
+	admin, err := repo.List(ctx, model.VacancyFilter{RankIDs: []uuid.UUID{w.master}, Departments: []string{model.DepartmentEngine}}, 20, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 1, admin.Total)
+
+	options, err := repo.FilterOptions(ctx, today)
+	require.NoError(t, err)
+	assert.Len(t, options.Ranks, 2)
+	assert.Equal(t, []string{model.DepartmentDeck, model.DepartmentEngine}, options.Departments)
+
+	got.Ranks = []model.Option{{ID: w.master}}
+	got.Departments = []string{model.DepartmentDeck}
+	require.NoError(t, repo.Update(ctx, got, nil))
+	updated, err := repo.GetByID(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, updated.Ranks, 1)
+	assert.Equal(t, w.master, updated.Ranks[0].ID)
+	assert.Equal(t, []string{model.DepartmentDeck}, updated.Departments)
 }

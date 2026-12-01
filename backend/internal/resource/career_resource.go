@@ -21,9 +21,9 @@ type Vacancy struct {
 	ID                   string     `json:"id"`
 	Title                string     `json:"title"`
 	Slug                 string     `json:"slug"`
-	Rank                 Ref        `json:"rank"`
+	Ranks                []Ref      `json:"ranks"`
 	VesselType           *Ref       `json:"vessel_type"`
-	Department           string     `json:"department"`
+	Departments          []string   `json:"departments"`
 	Location             string     `json:"location"`
 	EmploymentType       string     `json:"employment_type"`
 	Duration             string     `json:"duration"`
@@ -44,8 +44,8 @@ type Vacancy struct {
 // NewVacancy maps a vacancy for the admin.
 func NewVacancy(v model.Vacancy) Vacancy {
 	return Vacancy{
-		ID: v.PublicID, Title: v.Title, Slug: v.Slug, Rank: Ref{ID: v.RankID, Name: v.RankName}, VesselType: vesselTypeRef(v),
-		Department: v.Department, Location: v.Location, EmploymentType: v.EmploymentType, Duration: v.Duration, SalaryText: v.SalaryText,
+		ID: v.PublicID, Title: v.Title, Slug: v.Slug, Ranks: vacancyRankRefs(v), VesselType: vesselTypeRef(v),
+		Departments: nonNil(v.Departments), Location: v.Location, EmploymentType: v.EmploymentType, Duration: v.Duration, SalaryText: v.SalaryText,
 		DescriptionHTML: v.DescriptionHTML, RequirementsHTML: v.RequirementsHTML, RequiredDocuments: nonNil(v.RequiredDocuments),
 		ClosingDate: NewDate(v.ClosingDate), Status: v.Status, IsExpired: v.IsExpired, PublishedAt: v.PublishedAt,
 		ApplicationsCount: v.ApplicationsCount, NewApplicationsCount: v.NewApplicationsCount, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
@@ -57,6 +57,14 @@ func NewVacancies(items []model.Vacancy) []Vacancy {
 	out := make([]Vacancy, len(items))
 	for i, v := range items {
 		out[i] = NewVacancy(v)
+	}
+	return out
+}
+
+func vacancyRankRefs(v model.Vacancy) []Ref {
+	out := make([]Ref, len(v.Ranks))
+	for i, r := range v.Ranks {
+		out[i] = Ref{ID: r.ID, Name: r.Name}
 	}
 	return out
 }
@@ -73,9 +81,9 @@ type PublicVacancyCard struct {
 	ID             string     `json:"id"`
 	Title          string     `json:"title"`
 	Slug           string     `json:"slug"`
-	Rank           Ref        `json:"rank"`
+	Ranks          []Ref      `json:"ranks"`
 	VesselType     *Ref       `json:"vessel_type"`
-	Department     string     `json:"department"`
+	Departments    []string   `json:"departments"`
 	Location       string     `json:"location"`
 	EmploymentType string     `json:"employment_type"`
 	ClosingDate    *Date      `json:"closing_date"`
@@ -93,8 +101,8 @@ func NewPublicVacancyCards(items []model.Vacancy) []PublicVacancyCard {
 
 func newPublicVacancyCard(v model.Vacancy) PublicVacancyCard {
 	return PublicVacancyCard{
-		ID: v.PublicID, Title: v.Title, Slug: v.Slug, Rank: Ref{ID: v.RankID, Name: v.RankName}, VesselType: vesselTypeRef(v),
-		Department: v.Department, Location: v.Location, EmploymentType: v.EmploymentType, ClosingDate: NewDate(v.ClosingDate), PublishedAt: v.PublishedAt,
+		ID: v.PublicID, Title: v.Title, Slug: v.Slug, Ranks: vacancyRankRefs(v), VesselType: vesselTypeRef(v),
+		Departments: nonNil(v.Departments), Location: v.Location, EmploymentType: v.EmploymentType, ClosingDate: NewDate(v.ClosingDate), PublishedAt: v.PublishedAt,
 	}
 }
 

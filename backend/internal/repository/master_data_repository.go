@@ -121,7 +121,7 @@ func NewRankRepository(pool *pgxpool.Pool) *MasterRepository[model.Rank] {
 			{"crews", "SELECT count(*) FROM crews WHERE applied_rank_id = $1 AND deleted_at IS NULL"},
 			{"contracts", "SELECT count(*) FROM contracts WHERE rank_id = $1 AND deleted_at IS NULL"},
 			{"experiences", "SELECT count(*) FROM experiences WHERE rank_id = $1"},
-			{"vacancies", "SELECT count(*) FROM vacancies WHERE rank_id = $1 AND deleted_at IS NULL"},
+			{"vacancies", "SELECT count(*) FROM vacancy_ranks vr JOIN vacancies v ON v.id = vr.vacancy_id WHERE vr.rank_id = $1 AND v.deleted_at IS NULL"},
 			{"applicants", "SELECT count(*) FROM applicants WHERE rank_applied_id = $1 AND deleted_at IS NULL"},
 			{"quotation lines", "SELECT count(*) FROM quotation_lines l JOIN quotations q ON q.id = l.quotation_id WHERE l.rank_id = $1 AND q.deleted_at IS NULL"},
 		},
