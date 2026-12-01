@@ -8,9 +8,11 @@ interface MultiSelectProps {
   onChange: (value: string[]) => void
   placeholder?: string
   hideLabel?: boolean
+  required?: boolean
+  error?: string | undefined
 }
 
-export function MultiSelect({ label, options, value, onChange, placeholder = 'Any', hideLabel = false }: MultiSelectProps) {
+export function MultiSelect({ label, options, value, onChange, placeholder = 'Any', hideLabel = false, required = false, error }: MultiSelectProps) {
   const [open, setOpen] = useState(false)
   const id = useId()
   const root = useRef<HTMLDivElement>(null)
@@ -33,17 +35,20 @@ export function MultiSelect({ label, options, value, onChange, placeholder = 'An
     <div ref={root} className={`relative ${hideLabel ? 'sm:min-w-40' : 'space-y-1'}`}>
       <span id={`${id}-label`} className={hideLabel ? 'sr-only' : 'block text-sm font-medium text-slate-700'}>
         {label}
+        {required ? <span className="text-red-600"> *</span> : null}
       </span>
       <button
         type="button"
         aria-labelledby={`${id}-label`}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') setOpen(false)
         }}
-        className={`flex ${hideLabel ? 'h-9' : 'h-[34px]'} w-full max-sm:h-10 items-center justify-between gap-2 rounded-md bg-white px-3 text-left text-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-navy-500`}
+        className={`flex ${hideLabel ? 'h-9' : 'h-[34px]'} w-full max-sm:h-10 items-center justify-between gap-2 rounded-md bg-white px-3 text-left text-sm ring-1 ring-inset ${error ? 'ring-red-400' : 'ring-slate-300'} focus:ring-2 focus:ring-navy-500`}
       >
         <span className={selected.length === 0 ? 'text-slate-500' : 'truncate text-slate-900'}>{summary}</span>
         <span aria-hidden className="text-slate-400">
@@ -73,6 +78,11 @@ export function MultiSelect({ label, options, value, onChange, placeholder = 'An
             </button>
           ) : null}
         </div>
+      ) : null}
+      {error ? (
+        <p id={`${id}-error`} role="alert" className="text-xs text-red-600">
+          {error}
+        </p>
       ) : null}
     </div>
   )

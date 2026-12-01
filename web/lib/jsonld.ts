@@ -107,7 +107,7 @@ export function jobPostingJsonLd(vacancy: VacancyDetail, site: Site, baseUrl: st
     url: canonicalUrl(baseUrl, `/career/${vacancy.slug}`),
     datePosted: vacancy.published_at.slice(0, 10),
     employmentType: employmentTypeSchema(vacancy.employment_type),
-    occupationalCategory: vacancy.rank.name,
+    occupationalCategory: vacancy.ranks.map((rank) => rank.name).join(', '),
     hiringOrganization: {
       '@type': 'Organization',
       name: organization.legal_name || site.name,

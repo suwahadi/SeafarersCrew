@@ -31,6 +31,14 @@ const DEPARTMENTS: Record<string, string> = {
   catering_other: 'Catering & Other',
 }
 
+export function rankNames(ranks: readonly { name: string }[]): string {
+  return ranks.map((rank) => rank.name).join(', ')
+}
+
+export function departmentLabels(values: readonly string[]): string {
+  return values.map(departmentLabel).join(', ')
+}
+
 export function departmentLabel(value: string): string {
   return Object.hasOwn(DEPARTMENTS, value) ? (DEPARTMENTS[value] ?? value) : value
 }

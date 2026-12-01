@@ -27,8 +27,8 @@ const columns: ColumnDef<Vacancy>[] = [
     ),
   },
   { id: 'title', accessorFn: (r) => r.title, header: 'Title' },
-  { id: 'rank', accessorFn: (r) => r.rank.name, header: 'Rank' },
-  { id: 'department', accessorFn: (r) => titleCase(r.department), header: 'Department' },
+  { id: 'rank', accessorFn: (r) => r.ranks.map((rank) => rank.name).join(', '), header: 'Ranks' },
+  { id: 'department', accessorFn: (r) => r.departments.map(titleCase).join(', '), header: 'Departments' },
   { id: 'location', accessorFn: (r) => r.location || '—', header: 'Location', enableSorting: false },
   {
     id: 'closing_date',

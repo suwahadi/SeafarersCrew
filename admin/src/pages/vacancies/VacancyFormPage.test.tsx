@@ -26,7 +26,10 @@ vi.mock('@/api/options', () => ({
       Promise.resolve({
         companies: [],
         vessels: [],
-        ranks: [{ id: '11111111-1111-1111-1111-111111111111', name: 'Master', short_code: 'MST', department: 'deck', is_officer: true, is_active: true, sort_order: 1 }],
+        ranks: [
+          { id: '11111111-1111-1111-1111-111111111111', name: 'Master', short_code: 'MST', department: 'deck', is_officer: true, is_active: true, sort_order: 1 },
+          { id: '33333333-3333-3333-3333-333333333333', name: 'Chief Engineer', short_code: 'CE', department: 'engine', is_officer: true, is_active: true, sort_order: 2 },
+        ],
         vessel_types: [{ id: '22222222-2222-2222-2222-222222222222', name: 'Bulk Carrier', is_active: true, sort_order: 1 }],
         currencies: [],
         crew_statuses: [],
@@ -44,9 +47,9 @@ function vacancy(): Vacancy {
     id: 'VAC000001',
     title: 'Chief Officer',
     slug: 'chief-officer',
-    rank: { id: '11111111-1111-1111-1111-111111111111', name: 'Master' },
+    ranks: [{ id: '11111111-1111-1111-1111-111111111111', name: 'Master' }],
     vessel_type: null,
-    department: 'deck',
+    departments: ['deck'],
     location: 'Jakarta',
     employment_type: 'contract',
     duration: '9 months',
@@ -84,6 +87,12 @@ function renderPage(path: string) {
   )
 }
 
+async function pickRanks(user: ReturnType<typeof userEvent.setup>, names: string[]) {
+  await user.click(screen.getByRole('button', { name: /^Ranks/ }))
+  for (const name of names) await user.click(await screen.findByRole('checkbox', { name }))
+  await user.click(screen.getByRole('button', { name: /^Ranks/ }))
+}
+
 beforeEach(() => {
   create.mockReset()
   update.mockReset()
@@ -95,7 +104,8 @@ describe('VacancyFormPage', () => {
     renderPage('/vacancies/new')
     await user.click(await screen.findByRole('button', { name: 'Create vacancy' }))
     expect(await screen.findByText('The title is required.')).toBeInTheDocument()
-    expect(screen.getByText('Select a rank.')).toBeInTheDocument()
+    expect(screen.getByText('Select at least one rank.')).toBeInTheDocument()
+    expect(screen.getByText('Select at least one department.')).toBeInTheDocument()
     expect(create).not.toHaveBeenCalled()
   })
 
@@ -127,11 +137,12 @@ describe('VacancyFormPage', () => {
     create.mockRejectedValue(new ApiError(422, { code: 'validation_failed', message: 'Validation failed.', fields: { closing_date: 'The closing date must be today or later for an open vacancy.' } }))
     renderPage('/vacancies/new')
     await user.type(await screen.findByLabelText(/^Title/), 'Master')
-    await screen.findByRole('option', { name: 'Master' })
-    await user.selectOptions(screen.getByLabelText(/^Rank/), 'Master')
+    await pickRanks(user, ['Master'])
     await user.click(screen.getByRole('button', { name: 'Create vacancy' }))
     expect(await screen.findByText('The closing date must be today or later for an open vacancy.')).toBeInTheDocument()
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ title: 'Master', rank_id: '11111111-1111-1111-1111-111111111111', status: 'draft' }))
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Master', rank_ids: ['11111111-1111-1111-1111-111111111111'], departments: ['deck'], status: 'draft' }),
+    )
   })
 
   it('shows a general error when the server rejects a field the form does not know', async () => {
@@ -139,10 +150,40 @@ describe('VacancyFormPage', () => {
     create.mockRejectedValue(new ApiError(422, { code: 'validation_failed', message: 'The slug is already used.', fields: { unknown_field: 'x' } }))
     renderPage('/vacancies/new')
     await user.type(await screen.findByLabelText(/^Title/), 'Master')
-    await screen.findByRole('option', { name: 'Master' })
-    await user.selectOptions(screen.getByLabelText(/^Rank/), 'Master')
+    await pickRanks(user, ['Master'])
     await user.click(screen.getByRole('button', { name: 'Create vacancy' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('The slug is already used.')
+  })
+
+  it('sends every chosen rank and fills the departments from them', async () => {
+    const user = userEvent.setup()
+    create.mockResolvedValue({ ...vacancy(), id: 'VAC000002' })
+    renderPage('/vacancies/new')
+    await user.type(await screen.findByLabelText(/^Title/), 'Officers pool')
+    await pickRanks(user, ['Master', 'Chief Engineer'])
+    expect(screen.getByRole('button', { name: /^Departments/ })).toHaveTextContent('Deck, Engine')
+    await user.click(screen.getByRole('button', { name: 'Create vacancy' }))
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rank_ids: ['11111111-1111-1111-1111-111111111111', '33333333-3333-3333-3333-333333333333'],
+        departments: ['deck', 'engine'],
+      }),
+    )
+  })
+
+  it('keeps departments the admin chose when ranks change', async () => {
+    const user = userEvent.setup()
+    create.mockResolvedValue({ ...vacancy(), id: 'VAC000002' })
+    renderPage('/vacancies/new')
+    await user.type(await screen.findByLabelText(/^Title/), 'Galley crew')
+    await user.click(screen.getByRole('button', { name: /^Departments/ }))
+    await user.click(screen.getByRole('checkbox', { name: 'Catering & other' }))
+    await user.click(screen.getByRole('button', { name: /^Departments/ }))
+    await pickRanks(user, ['Master'])
+    await user.click(screen.getByRole('button', { name: 'Create vacancy' }))
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ departments: ['catering_other'] }))
   })
 
   it('keeps the current slug in the preview when editing and the slug is cleared', async () => {
@@ -162,6 +203,15 @@ describe('VacancyFormPage', () => {
     await user.type(title, 'Chief Officer II')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(update).toHaveBeenCalled())
-    expect(update).toHaveBeenCalledWith('VAC000001', expect.objectContaining({ title: 'Chief Officer II', required_documents: ['Passport'], closing_date: '2026-12-31' }))
+    expect(update).toHaveBeenCalledWith(
+      'VAC000001',
+      expect.objectContaining({
+        title: 'Chief Officer II',
+        rank_ids: ['11111111-1111-1111-1111-111111111111'],
+        departments: ['deck'],
+        required_documents: ['Passport'],
+        closing_date: '2026-12-31',
+      }),
+    )
   })
 })

@@ -13,9 +13,9 @@ export interface Vacancy {
   id: string
   title: string
   slug: string
-  rank: NamedRef
+  ranks: NamedRef[]
   vessel_type: NamedRef | null
-  department: Department
+  departments: Department[]
   location: string
   employment_type: EmploymentType
   duration: string
@@ -36,9 +36,9 @@ export interface Vacancy {
 export interface VacancyInput {
   title: string
   slug: string
-  rank_id: string
+  rank_ids: string[]
   vessel_type_id: string
-  department: Department
+  departments: Department[]
   location: string
   employment_type: EmploymentType
   duration: string

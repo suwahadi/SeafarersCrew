@@ -176,9 +176,12 @@ describe('jobPostingJsonLd', () => {
     id: 'ABC123XYZ',
     title: 'Master',
     slug: 'master',
-    rank: { id: 'r', name: 'Master' },
+    ranks: [
+      { id: 'r', name: 'Master' },
+      { id: 'c', name: 'Chief Officer' },
+    ],
     vessel_type: null,
-    department: 'deck',
+    departments: ['deck'],
     location: 'Batam',
     employment_type: 'contract',
     closing_date: '2027-03-31',
@@ -196,6 +199,7 @@ describe('jobPostingJsonLd', () => {
     expect(node.url).toBe('https://site.test/career/master')
     expect(node.hiringOrganization).toMatchObject({ name: 'PT Seafarers' })
     expect(node.description).toBe('<p>Desc</p><p>Req</p>')
+    expect(node.occupationalCategory).toBe('Master, Chief Officer')
   })
 
   it('omits validThrough without a closing date and maps permanent to full time', () => {

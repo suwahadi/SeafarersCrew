@@ -5763,18 +5763,25 @@ components:
           type: string
         slug:
           type: string
-        rank:
-          $ref: '#/components/schemas/VacancyRef'
+        ranks:
+          type: array
+          items:
+            $ref: '#/components/schemas/VacancyRef'
+          description: Ranks of the vacancy, in the order they were chosen.
         vessel_type:
           oneOf:
           - $ref: '#/components/schemas/VacancyRef'
           - type: 'null'
-        department: &id040
-          type: string
-          enum:
-          - deck
-          - engine
-          - catering_other
+        departments:
+          type: array
+          items: &id040
+            type: string
+            enum:
+            - deck
+            - engine
+            - catering_other
+          minItems: 1
+          description: Departments of the vacancy.
         location:
           type: string
         employment_type:
@@ -5828,9 +5835,9 @@ components:
       - id
       - title
       - slug
-      - rank
+      - ranks
       - vessel_type
-      - department
+      - departments
       - location
       - employment_type
       - duration
@@ -5858,16 +5865,25 @@ components:
           maxLength: 80
           description: Optional; generated from the title when empty on create; on update an empty slug
             keeps the current one. Made unique automatically.
-        rank_id:
-          type: string
-          format: uuid
-          description: Active rank.
+        rank_ids:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: string
+            format: uuid
+          description: 'One or more active ranks (at most 20). Duplicates are ignored; the order is kept.
+            Error key: rank_ids.'
         vessel_type_id:
           oneOf:
           - *id025
           - type: 'null'
           description: Active vessel type; empty string or null for none.
-        department: *id040
+        departments:
+          type: array
+          items: *id040
+          minItems: 1
+          description: 'One or more departments. Duplicates are ignored. Error key: departments.'
         location:
           type: string
           maxLength: 120
@@ -5911,8 +5927,8 @@ components:
           default: draft
       required:
       - title
-      - rank_id
-      - department
+      - rank_ids
+      - departments
     VacancyStatusRequest:
       type: object
       properties:
@@ -6760,18 +6776,20 @@ components:
           description: 9-character public id (alphabet without 0, O, 1, I, L).
         title: *id054
         slug: *id054
-        rank:
-          $ref: '#/components/schemas/PublicNamedRef'
+        ranks:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicNamedRef'
+          description: Ranks of the vacancy, in display order.
         vessel_type:
           oneOf:
           - $ref: '#/components/schemas/PublicNamedRef'
           - type: 'null'
-        department:
-          type: string
-          enum:
-          - deck
-          - engine
-          - catering_other
+        departments:
+          type: array
+          items: *id040
+          minItems: 1
+          description: Departments of the vacancy.
         location: *id054
         employment_type:
           type: string
@@ -6793,9 +6811,9 @@ components:
       - id
       - title
       - slug
-      - rank
+      - ranks
       - vessel_type
-      - department
+      - departments
       - location
       - employment_type
       - closing_date
@@ -6990,7 +7008,17 @@ components:
           $ref: '#/components/schemas/PublicContactReceived'
     PayrollPeriod:
       type: object
-      required: [id, title, period_start, period_end, transfer_date, line_count, total_usd, total_idr, created_at, updated_at]
+      required:
+      - id
+      - title
+      - period_start
+      - period_end
+      - transfer_date
+      - line_count
+      - total_usd
+      - total_idr
+      - created_at
+      - updated_at
       properties:
         id:
           type: string
@@ -7007,7 +7035,9 @@ components:
           type: string
           format: date
         transfer_date:
-          type: [string, 'null']
+          type:
+          - string
+          - 'null'
           format: date
           description: Default transfer date for lines without a date of their own.
         line_count:
@@ -7028,7 +7058,10 @@ components:
           format: date-time
     PayrollPeriodRequest:
       type: object
-      required: [title, period_start, period_end]
+      required:
+      - title
+      - period_start
+      - period_end
       properties:
         title:
           type: string
@@ -7046,10 +7079,24 @@ components:
           description: Optional; empty string for none.
     PayrollLine:
       type: object
-      description: One bank transfer. Crew, rank, vessel and bank fields are snapshots copied when the line was saved or
-        imported, so the period keeps what was paid even after the crew record changes.
-      required: [id, line_no, crew, employee_no, crew_name, rank_code, vessel_name, bank_account_id, bank_name, account_name,
-        account_number, amount_usd, amount_idr, transfer_date, remark]
+      description: One bank transfer. Crew, rank, vessel and bank fields are snapshots copied when the
+        line was saved or imported, so the period keeps what was paid even after the crew record changes.
+      required:
+      - id
+      - line_no
+      - crew
+      - employee_no
+      - crew_name
+      - rank_code
+      - vessel_name
+      - bank_account_id
+      - bank_name
+      - account_name
+      - account_number
+      - amount_usd
+      - amount_idr
+      - transfer_date
+      - remark
       properties:
         id:
           type: string
@@ -7058,7 +7105,9 @@ components:
           type: integer
         crew:
           type: object
-          required: [id, name]
+          required:
+          - id
+          - name
           properties:
             id:
               type: string
@@ -7075,7 +7124,9 @@ components:
         vessel_name:
           type: string
         bank_account_id:
-          type: [string, 'null']
+          type:
+          - string
+          - 'null'
           format: uuid
           description: Null when the crew bank account was deleted after the line was saved.
         bank_name:
@@ -7086,7 +7137,9 @@ components:
           type: string
           description: Text, so leading zeros are kept.
         amount_usd:
-          type: [string, 'null']
+          type:
+          - string
+          - 'null'
           example: '1800.00'
         amount_idr:
           type: string
@@ -7099,7 +7152,10 @@ components:
           maxLength: 300
     PayrollLineRequest:
       type: object
-      required: [crew_id, bank_account_id, amount_idr]
+      required:
+      - crew_id
+      - bank_account_id
+      - amount_idr
       properties:
         crew_id:
           type: string
@@ -7109,10 +7165,15 @@ components:
           format: uuid
           description: Must be one of that crew member's bank accounts.
         amount_usd:
-          type: [string, number, 'null']
+          type:
+          - string
+          - number
+          - 'null'
           description: Optional, at least 0, two decimals at most.
         amount_idr:
-          type: [string, number]
+          type:
+          - string
+          - number
           description: At least 0, two decimals at most.
         transfer_date:
           type: string
@@ -7123,7 +7184,10 @@ components:
           maxLength: 300
     PayrollTotals:
       type: object
-      required: [count, usd, idr]
+      required:
+      - count
+      - usd
+      - idr
       properties:
         count:
           type: integer
@@ -7133,7 +7197,10 @@ components:
           type: string
     PayrollFacets:
       type: object
-      required: [banks, vessels, ranks]
+      required:
+      - banks
+      - vessels
+      - ranks
       properties:
         banks:
           type: array
@@ -7149,15 +7216,28 @@ components:
             type: string
     PayrollImportPreviewRow:
       type: object
-      required: [line, status, employee_no, crew_name, bank_name, account_name, account_number, amount_usd, amount_idr,
-        transfer_date, remark]
+      required:
+      - line
+      - status
+      - employee_no
+      - crew_name
+      - bank_name
+      - account_name
+      - account_number
+      - amount_usd
+      - amount_idr
+      - transfer_date
+      - remark
       properties:
         line:
           type: integer
           description: Sheet row number.
         status:
           type: string
-          enum: [valid, new_account, error]
+          enum:
+          - valid
+          - new_account
+          - error
         employee_no:
           type: string
         crew_name:
@@ -7169,7 +7249,9 @@ components:
         account_number:
           type: string
         amount_usd:
-          type: [string, 'null']
+          type:
+          - string
+          - 'null'
         amount_idr:
           type: string
         transfer_date:
@@ -7187,7 +7269,15 @@ components:
           description: Messages per column; they name the column, never the cell value.
     PayrollImportPreview:
       type: object
-      required: [token, total, valid, new_accounts, errors, with_warnings, will_replace, rows]
+      required:
+      - token
+      - total
+      - valid
+      - new_accounts
+      - errors
+      - with_warnings
+      - will_replace
+      - rows
       properties:
         token:
           type: string
@@ -7211,7 +7301,9 @@ components:
             $ref: '#/components/schemas/PayrollImportPreviewRow'
     CrewCVField:
       type: object
-      required: [label, value]
+      required:
+      - label
+      - value
       properties:
         label:
           type: string
@@ -7224,7 +7316,9 @@ components:
           description: Set on the Rank field when the applied rank needs a choice.
     CrewCVRow:
       type: object
-      required: [row, cells]
+      required:
+      - row
+      - cells
       properties:
         row:
           type: integer
@@ -7233,9 +7327,9 @@ components:
           type: object
           additionalProperties:
             type: string
-          description: 'Next of kin: name, relationship, relationship_text, phone, address. Documents: type, number,
-            issued, expires, place. Certificates: text, issued, expires. Sea service: vessel, rank, flag, vessel_type,
-            grt_hp, company, from, to. Dates are YYYY-MM-DD.'
+          description: 'Next of kin: name, relationship, relationship_text, phone, address. Documents:
+            type, number, issued, expires, place. Certificates: text, issued, expires. Sea service: vessel,
+            rank, flag, vessel_type, grt_hp, company, from, to. Dates are YYYY-MM-DD.'
         choice_keys:
           type: array
           items:
@@ -7251,15 +7345,23 @@ components:
             type: string
     CrewCVChoice:
       type: object
-      required: [key, kind, text, allow_create]
+      required:
+      - key
+      - kind
+      - text
+      - allow_create
       properties:
         key:
           type: string
           description: '`<kind>:<normalised text>`; one choice per distinct text.'
-          example: 'certificate:SHIP SECURITY OFFICER SSO'
+          example: certificate:SHIP SECURITY OFFICER SSO
         kind:
           type: string
-          enum: [certificate, document, rank, vessel_type]
+          enum:
+          - certificate
+          - document
+          - rank
+          - vessel_type
         text:
           type: string
           example: Ship Security Officer (SSO)
@@ -7272,11 +7374,18 @@ components:
           description: False for ranks.
     CrewCVCellError:
       type: object
-      required: [section, row, message]
+      required:
+      - section
+      - row
+      - message
       properties:
         section:
           type: string
-          enum: [personal, documents, certificates, sea_service]
+          enum:
+          - personal
+          - documents
+          - certificates
+          - sea_service
         row:
           type: integer
         message:
@@ -7284,7 +7393,10 @@ components:
           example: The date could not be read.
     CrewCVDuplicate:
       type: object
-      required: [crew_id, full_name, reason]
+      required:
+      - crew_id
+      - full_name
+      - reason
       properties:
         crew_id:
           type: string
@@ -7293,10 +7405,24 @@ components:
           type: string
         reason:
           type: string
-          enum: [passport, seaman_book, name_and_birth_date]
+          enum:
+          - passport
+          - seaman_book
+          - name_and_birth_date
     CrewCVPreview:
       type: object
-      required: [token, full_name, personal, next_of_kin, documents, certificates, sea_service, not_imported, warnings, errors, choices]
+      required:
+      - token
+      - full_name
+      - personal
+      - next_of_kin
+      - documents
+      - certificates
+      - sea_service
+      - not_imported
+      - warnings
+      - errors
+      - choices
       properties:
         token:
           type: string
@@ -7327,7 +7453,8 @@ components:
           type: array
           items:
             type: string
-          example: [Blood group]
+          example:
+          - Blood group
         warnings:
           type: array
           items:
@@ -7344,18 +7471,25 @@ components:
             $ref: '#/components/schemas/CrewCVChoice'
     CrewCVDecision:
       type: object
-      required: [action]
+      required:
+      - action
       properties:
         action:
           type: string
-          enum: [match, create, skip]
+          enum:
+          - match
+          - create
+          - skip
         target_id:
           type: string
           format: uuid
-          description: Required for `match`. A certificate choice may target a certificate type or a document type.
+          description: Required for `match`. A certificate choice may target a certificate type or a document
+            type.
     CrewCVCommitInput:
       type: object
-      required: [token, decisions]
+      required:
+      - token
+      - decisions
       properties:
         token:
           type: string
@@ -7366,7 +7500,9 @@ components:
           description: One decision per choice key.
     CrewCVCommitResult:
       type: object
-      required: [crew_id, full_name]
+      required:
+      - crew_id
+      - full_name
       properties:
         crew_id:
           type: string
@@ -11114,12 +11250,12 @@ paths:
       - Crew import/export
       operationId: validateCrewCVImport
       summary: Validate a single crew CV (RVOS layout, .xlsx)
-      description: 'Upload one RVOS CV saved as .xlsx (multipart field `file`). The server reads it by its labels,
-        matches ranks, document, certificate and vessel types against master data and remembered aliases, and checks
-        for an existing crew member by passport, seaman book, or name and birth date. Nothing is saved. When there are
-        no errors and no duplicate, the preview and the file are staged under `token` for one hour. 422 on `file` with
-        "Save the CV as .xlsx and upload it again." for any other extension, or "This file does not look like an RVOS
-        CV." when the labels are missing.'
+      description: Upload one RVOS CV saved as .xlsx (multipart field `file`). The server reads it by
+        its labels, matches ranks, document, certificate and vessel types against master data and remembered
+        aliases, and checks for an existing crew member by passport, seaman book, or name and birth date.
+        Nothing is saved. When there are no errors and no duplicate, the preview and the file are staged
+        under `token` for one hour. 422 on `file` with "Save the CV as .xlsx and upload it again." for
+        any other extension, or "This file does not look like an RVOS CV." when the labels are missing.
       requestBody:
         required: true
         content:
@@ -11139,7 +11275,8 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required:
+                - data
                 properties:
                   data:
                     $ref: '#/components/schemas/CrewCVPreview'
@@ -11160,11 +11297,11 @@ paths:
       - Crew import/export
       operationId: commitCrewCVImport
       summary: Create the crew member from a validated CV
-      description: 'Needs a decision for every choice of the preview. Stores the original .xlsx as the crew CV file,
-        creates chosen new types and remembers matches as aliases, then creates the crew member with next of kin,
-        travel documents, certificates (number "-") and sea service in one transaction. 410 import_expired when the
-        token is unknown, used or older than one hour; 409 crew_exists when the crew member was registered meanwhile;
-        422 on `decisions` when a choice is missing or invalid.'
+      description: Needs a decision for every choice of the preview. Stores the original .xlsx as the
+        crew CV file, creates chosen new types and remembers matches as aliases, then creates the crew
+        member with next of kin, travel documents, certificates (number "-") and sea service in one transaction.
+        410 import_expired when the token is unknown, used or older than one hour; 409 crew_exists when
+        the crew member was registered meanwhile; 422 on `decisions` when a choice is missing or invalid.
       requestBody:
         required: true
         content:
@@ -11178,7 +11315,8 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required:
+                - data
                 properties:
                   data:
                     $ref: '#/components/schemas/CrewCVCommitResult'
@@ -13708,8 +13846,9 @@ paths:
 
 
         Allowed extensions per `context`: `photo` and `cms_image`: jpg, jpeg, png, webp; `logo`: jpg,
-        jpeg, png, webp, svg; `flag`: svg; `crew_document`: pdf, jpg, jpeg, png, webp; `crew_cv`: pdf, jpg, jpeg, png, webp, doc, docx, xlsx (kept as is); `applicant`:
-        pdf, jpg, jpeg, png, webp, doc, docx; `csv_import`: csv.
+        jpeg, png, webp, svg; `flag`: svg; `crew_document`: pdf, jpg, jpeg, png, webp; `crew_cv`: pdf,
+        jpg, jpeg, png, webp, doc, docx, xlsx (kept as is); `applicant`: pdf, jpg, jpeg, png, webp, doc,
+        docx; `csv_import`: csv.
 
 
         Processing: images are converted to WebP, limited to `max_image_dimension` pixels and compressed
@@ -15415,7 +15554,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data, meta]
+                required:
+                - data
+                - meta
                 properties:
                   data:
                     type: array
@@ -15446,7 +15587,8 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required:
+                - data
                 properties:
                   data:
                     $ref: '#/components/schemas/PayrollPeriod'
@@ -15483,7 +15625,8 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required:
+                - data
                 properties:
                   data:
                     $ref: '#/components/schemas/PayrollPeriod'
@@ -15525,7 +15668,8 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required:
+                - data
                 properties:
                   data:
                     $ref: '#/components/schemas/PayrollPeriod'
@@ -15574,7 +15718,8 @@ paths:
       - Payroll
       operationId: listPayrollLines
       summary: List the lines of a payroll period
-      description: Filtered on the server. `totals` sums every line matching the filter, not only the page.
+      description: Filtered on the server. `totals` sums every line matching the filter, not only the
+        page.
       parameters:
       - name: period
         in: path
@@ -15593,7 +15738,8 @@ paths:
           type: string
       - name: bank
         in: query
-        description: Exact bank name; repeat the parameter for several (bank=A&bank=B). Values are never split on commas.
+        description: Exact bank name; repeat the parameter for several (bank=A&bank=B). Values are never
+          split on commas.
         schema:
           type: array
           items:
@@ -15622,23 +15768,38 @@ paths:
         in: query
         schema:
           type: string
-          enum: ['1', 'true']
+          enum:
+          - '1'
+          - 'true'
       - name: no_usd
         in: query
         schema:
           type: string
-          enum: ['1', 'true']
+          enum:
+          - '1'
+          - 'true'
       - name: sort
         in: query
         description: Unknown values return 422 on `sort`.
         schema:
           type: string
-          enum: [line_no, crew_name, employee_no, rank_code, vessel_name, bank_name, amount_usd, amount_idr, transfer_date]
+          enum:
+          - line_no
+          - crew_name
+          - employee_no
+          - rank_code
+          - vessel_name
+          - bank_name
+          - amount_usd
+          - amount_idr
+          - transfer_date
       - name: order
         in: query
         schema:
           type: string
-          enum: [asc, desc]
+          enum:
+          - asc
+          - desc
       responses:
         '200':
           description: One page of lines plus the totals of the filtered set.
@@ -15646,7 +15807,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data, meta, totals]
+                required:
+                - data
+                - meta
+                - totals
                 properties:
                   data:
                     type: array
@@ -15695,7 +15859,8 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required:
+                - data
                 properties:
                   data:
                     $ref: '#/components/schemas/PayrollLine'
@@ -15732,7 +15897,8 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required:
+                - data
                 properties:
                   data:
                     $ref: '#/components/schemas/PayrollFacets'
@@ -15753,11 +15919,12 @@ paths:
       - Payroll
       operationId: validatePayrollImport
       summary: Validate a payroll workbook
-      description: 'Upload the bank-transfer workbook (multipart field `file`, .xlsx). The first visible sheet with a header
-        row holding Employee ID, ACCOUNT NO and IDR is read; letterhead rows and the total row are skipped. Every row must
-        match a crew member by Employee ID (case and leading zeros ignored). An account number the crew member does not
-        have yet is marked new_account and is added to the crew profile on commit. Nothing changes here; a token is
-        returned only when no row has an error. Limits: 5000 rows and the upload size from Settings.'
+      description: 'Upload the bank-transfer workbook (multipart field `file`, .xlsx). The first visible
+        sheet with a header row holding Employee ID, ACCOUNT NO and IDR is read; letterhead rows and the
+        total row are skipped. Every row must match a crew member by Employee ID (case and leading zeros
+        ignored). An account number the crew member does not have yet is marked new_account and is added
+        to the crew profile on commit. Nothing changes here; a token is returned only when no row has
+        an error. Limits: 5000 rows and the upload size from Settings.'
       parameters:
       - name: period
         in: path
@@ -15773,7 +15940,8 @@ paths:
           multipart/form-data:
             schema:
               type: object
-              required: [file]
+              required:
+              - file
               properties:
                 file:
                   type: string
@@ -15785,7 +15953,8 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required:
+                - data
                 properties:
                   data:
                     $ref: '#/components/schemas/PayrollImportPreview'
@@ -15808,9 +15977,9 @@ paths:
       - Payroll
       operationId: commitPayrollImport
       summary: Replace the period's lines with a validated workbook
-      description: 'Queues a payroll_import job that, in one transaction, adds the new bank accounts, deletes every line of
-        the period and inserts the staged lines. 410 import_expired when the token is unknown, older than one hour, or
-        was staged for another period.'
+      description: Queues a payroll_import job that, in one transaction, adds the new bank accounts, deletes
+        every line of the period and inserts the staged lines. 410 import_expired when the token is unknown,
+        older than one hour, or was staged for another period.
       parameters:
       - name: period
         in: path
@@ -15826,7 +15995,8 @@ paths:
           application/json:
             schema:
               type: object
-              required: [token]
+              required:
+              - token
               properties:
                 token:
                   type: string
@@ -15837,7 +16007,8 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required:
+                - data
                 properties:
                   data:
                     $ref: '#/components/schemas/Job'
@@ -15860,9 +16031,9 @@ paths:
       - Payroll
       operationId: exportPayrollPeriod
       summary: Export a payroll period as a bank-transfer workbook
-      description: Queues a payroll_export job. Takes the same filter parameters as the lines list; the workbook holds the
-        matching lines in that order, under the company letterhead from Settings. The job result carries `file_id`; fetch
-        a download URL with GET /files/{id}/url.
+      description: Queues a payroll_export job. Takes the same filter parameters as the lines list; the
+        workbook holds the matching lines in that order, under the company letterhead from Settings. The
+        job result carries `file_id`; fetch a download URL with GET /files/{id}/url.
       parameters:
       - name: period
         in: path
@@ -15879,7 +16050,8 @@ paths:
           type: string
       - name: bank
         in: query
-        description: Exact bank name; repeat the parameter for several (bank=A&bank=B). Values are never split on commas.
+        description: Exact bank name; repeat the parameter for several (bank=A&bank=B). Values are never
+          split on commas.
         schema:
           type: array
           items:
@@ -15908,23 +16080,38 @@ paths:
         in: query
         schema:
           type: string
-          enum: ['1', 'true']
+          enum:
+          - '1'
+          - 'true'
       - name: no_usd
         in: query
         schema:
           type: string
-          enum: ['1', 'true']
+          enum:
+          - '1'
+          - 'true'
       - name: sort
         in: query
         description: Unknown values return 422 on `sort`.
         schema:
           type: string
-          enum: [line_no, crew_name, employee_no, rank_code, vessel_name, bank_name, amount_usd, amount_idr, transfer_date]
+          enum:
+          - line_no
+          - crew_name
+          - employee_no
+          - rank_code
+          - vessel_name
+          - bank_name
+          - amount_usd
+          - amount_idr
+          - transfer_date
       - name: order
         in: query
         schema:
           type: string
-          enum: [asc, desc]
+          enum:
+          - asc
+          - desc
       responses:
         '202':
           description: Job queued; poll GET /jobs/{id}.
@@ -15932,7 +16119,8 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required:
+                - data
                 properties:
                   data:
                     $ref: '#/components/schemas/Job'
@@ -15974,7 +16162,8 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required:
+                - data
                 properties:
                   data:
                     $ref: '#/components/schemas/PayrollLine'
@@ -17996,8 +18185,9 @@ paths:
       - Vacancies
       operationId: listVacancies
       summary: List vacancies
-      description: 'Default order: newest first. `sort` accepts id, title, status, department, rank, closing_date,
-        published_at, created_at, applications_count. Invalid filter values return 422.'
+      description: 'Default order: newest first. `sort` accepts id, title, status, department (first department),
+        rank (first rank), closing_date, published_at, created_at, applications_count. Invalid filter
+        values return 422.'
       parameters:
       - *id065
       - *id066
@@ -18014,14 +18204,15 @@ paths:
       - name: department
         in: query
         required: false
-        description: Filter by department (deck, engine, catering_other). Comma-separated values and repeated
-          parameters are both accepted.
+        description: Filter by department (deck, engine, catering_other); matches vacancies that list
+          any of the given departments. Comma-separated values and repeated parameters are both accepted.
         schema:
           type: string
       - name: rank_id
         in: query
         required: false
-        description: Filter by rank UUID. Comma-separated values and repeated parameters are both accepted.
+        description: Filter by rank UUID; matches vacancies that list any of the given ranks. Comma-separated
+          values and repeated parameters are both accepted.
         schema:
           type: string
       - name: vessel_type_id
@@ -18060,10 +18251,10 @@ paths:
       - Vacancies
       operationId: createVacancy
       summary: Create a vacancy
-      description: 'A public ID is generated. Setting status open sets published_at. 422 when rank or
-        vessel type is not active, the closing date is in the past for an open vacancy, or the slug conflicts.
-        Effect on the public site: invalidates cache tags vacancies, home and sitemap and queues a website
-        revalidation. Nothing is invalidated while the vacancy is and stays a draft.'
+      description: 'A public ID is generated. Setting status open sets published_at. 422 when a rank or
+        the vessel type is not active, the closing date is in the past for an open vacancy, or the slug
+        conflicts. Effect on the public site: invalidates cache tags vacancies, home and sitemap and queues
+        a website revalidation. Nothing is invalidated while the vacancy is and stays a draft.'
       requestBody:
         required: true
         content:
@@ -18072,9 +18263,7 @@ paths:
               $ref: '#/components/schemas/VacancyRequest'
             example: &id140
               title: Second Engineer - Bulk Carrier
-              rank_id: 2a7c9e41-5d3b-4f68-8b1a-6c0d2e9f4a73
               vessel_type_id: 8e1f3a52-7b64-4c09-9d2e-1f5a6b7c8d90
-              department: engine
               location: Singapore
               employment_type: contract
               duration: 6 months
@@ -18086,6 +18275,10 @@ paths:
               - Seaman book
               closing_date: '2026-12-31'
               status: open
+              rank_ids:
+              - 2a7c9e41-5d3b-4f68-8b1a-6c0d2e9f4a73
+              departments:
+              - engine
       security: *id064
       responses:
         '201':
@@ -19629,7 +19822,8 @@ paths:
         schema: &id146
           type: string
           format: uuid
-        description: Rank id (from /vacancy-filters).
+        description: Rank id (from /vacancy-filters). Matches vacancies that list this rank among their
+          ranks.
       - name: vessel_type
         in: query
         schema: *id146
@@ -19642,6 +19836,8 @@ paths:
           - deck
           - engine
           - catering_other
+        description: Department (deck, engine, catering_other). Matches vacancies that list this department
+          among their departments.
       - name: location
         in: query
         schema:

@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { departmentLabel, employmentLabel, formatDate } from '@/lib/format'
+import { departmentLabels, employmentLabel, formatDate, rankNames } from '@/lib/format'
 import type { VacancyCard as VacancyCardData } from '@/lib/types'
 
 interface VacancyCardProps {
@@ -24,16 +24,16 @@ export function VacancyCard({ vacancy, headingLevel: Heading = 'h3' }: VacancyCa
         </Link>
       </Heading>
       <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
-        <dt className="text-muted">Rank</dt>
-        <dd className="font-medium text-ink">{vacancy.rank.name}</dd>
+        <dt className="text-muted">{vacancy.ranks.length > 1 ? 'Ranks' : 'Rank'}</dt>
+        <dd className="font-medium text-ink">{rankNames(vacancy.ranks)}</dd>
         {vacancy.vessel_type ? (
           <>
             <dt className="text-muted">Vessel</dt>
             <dd className="font-medium text-ink">{vacancy.vessel_type.name}</dd>
           </>
         ) : null}
-        <dt className="text-muted">Department</dt>
-        <dd className="font-medium text-ink">{departmentLabel(vacancy.department)}</dd>
+        <dt className="text-muted">{vacancy.departments.length > 1 ? 'Departments' : 'Department'}</dt>
+        <dd className="font-medium text-ink">{departmentLabels(vacancy.departments)}</dd>
         {vacancy.location ? (
           <>
             <dt className="text-muted">Location</dt>

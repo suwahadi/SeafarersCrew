@@ -7,7 +7,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { RichHtml } from '@/components/ui/rich-html'
 import { findVacancy, getSite, getVacancyFilters, type VacancyDetail } from '@/lib/api'
 import { appUrl, publicApiUrl } from '@/lib/env'
-import { departmentLabel, employmentLabel, formatDate } from '@/lib/format'
+import { departmentLabels, employmentLabel, formatDate, rankNames } from '@/lib/format'
 import { jobPostingJsonLd } from '@/lib/jsonld'
 import { list } from '@/lib/list'
 import { notFoundOrRedirect } from '@/lib/redirects'
@@ -20,8 +20,8 @@ interface VacancyPageProps {
 
 function rankOptions(vacancy: VacancyDetail, ranks: readonly { id: string; name: string }[]) {
   const options = ranks.map((rank) => ({ id: rank.id, name: rank.name }))
-  if (!options.some((rank) => rank.id === vacancy.rank.id)) {
-    options.push({ id: vacancy.rank.id, name: vacancy.rank.name })
+  for (const own of vacancy.ranks) {
+    if (!options.some((rank) => rank.id === own.id)) options.push({ id: own.id, name: own.name })
   }
   return options.sort((a, b) => a.name.localeCompare(b.name))
 }
@@ -29,9 +29,9 @@ function rankOptions(vacancy: VacancyDetail, ranks: readonly { id: string; name:
 function summaryRows(vacancy: VacancyDetail): { label: string; value: string }[] {
   const rows = [
     { label: 'Vacancy ID', value: vacancy.id },
-    { label: 'Rank', value: vacancy.rank.name },
+    { label: vacancy.ranks.length > 1 ? 'Ranks' : 'Rank', value: rankNames(vacancy.ranks) },
     { label: 'Vessel type', value: vacancy.vessel_type?.name ?? '' },
-    { label: 'Department', value: departmentLabel(vacancy.department) },
+    { label: vacancy.departments.length > 1 ? 'Departments' : 'Department', value: departmentLabels(vacancy.departments) },
     { label: 'Location', value: vacancy.location },
     { label: 'Employment type', value: employmentLabel(vacancy.employment_type) },
     { label: 'Duration', value: vacancy.duration },
@@ -56,7 +56,7 @@ export async function generateMetadata({ params }: VacancyPageProps): Promise<Me
     baseUrl: appUrl(),
     path: `/career/${vacancy.slug}`,
     title: pageTitle(site, `${vacancy.title} (${vacancy.id})`),
-    description: excerptFromHtml(vacancy.description_html) || `${vacancy.title} - ${vacancy.rank.name}`,
+    description: excerptFromHtml(vacancy.description_html) || `${vacancy.title} - ${rankNames(vacancy.ranks)}`,
   })
   return vacancy.is_open ? metadata : { ...metadata, robots: { index: false, follow: true } }
 }
@@ -175,7 +175,7 @@ export default async function VacancyPage({ params }: VacancyPageProps) {
         form={{
           vacancySlug: vacancy.slug,
           ranks: rankOptions(vacancy, filters.ranks),
-          defaultRankId: vacancy.rank.id,
+          defaultRankId: vacancy.ranks[0]?.id ?? '',
           turnstileSiteKey: site.turnstile_site_key,
           apiUrl: publicApiUrl(),
         }}

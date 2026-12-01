@@ -19,13 +19,14 @@ export const VACANCY_STATUSES = [
 ] as const
 
 export const MAX_REQUIRED_DOCUMENTS = 20
+export const MAX_RANKS = 20
 
 export const vacancySchema = z.object({
   title: z.string().trim().min(1, 'The title is required.').max(200, 'The title must be at most 200 characters.'),
   slug: z.string().trim().max(80, 'The slug must be at most 80 characters.'),
-  rank_id: z.string().min(1, 'Select a rank.'),
+  rank_ids: z.array(z.string()).min(1, 'Select at least one rank.').max(MAX_RANKS, `Select at most ${MAX_RANKS} ranks.`),
   vessel_type_id: z.string(),
-  department: z.enum(['deck', 'engine', 'catering_other'], { error: 'Select a department.' }),
+  departments: z.array(z.enum(['deck', 'engine', 'catering_other'])).min(1, 'Select at least one department.'),
   location: z.string().trim().max(120, 'The location must be at most 120 characters.'),
   employment_type: z.enum(['contract', 'permanent']),
   duration: z.string().trim().max(80, 'The duration must be at most 80 characters.'),
@@ -44,9 +45,9 @@ export type VacancyValues = z.infer<typeof vacancySchema>
 export const emptyVacancy: VacancyValues = {
   title: '',
   slug: '',
-  rank_id: '',
+  rank_ids: [],
   vessel_type_id: '',
-  department: 'deck',
+  departments: [],
   location: '',
   employment_type: 'contract',
   duration: '',
@@ -62,9 +63,9 @@ export function vacancyToValues(v: Vacancy): VacancyValues {
   return {
     title: v.title,
     slug: v.slug,
-    rank_id: v.rank.id,
+    rank_ids: v.ranks.map((r) => r.id),
     vessel_type_id: v.vessel_type?.id ?? '',
-    department: v.department,
+    departments: v.departments,
     location: v.location,
     employment_type: v.employment_type,
     duration: v.duration,
@@ -93,9 +94,9 @@ export { previewSlug } from '@/lib/slug'
 export const vacancyFormFields = [
   'title',
   'slug',
-  'rank_id',
+  'rank_ids',
   'vessel_type_id',
-  'department',
+  'departments',
   'location',
   'employment_type',
   'duration',

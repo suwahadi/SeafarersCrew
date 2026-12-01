@@ -59,9 +59,9 @@ const CARD: VacancyCard = {
   id: 'ABCDEFGHI',
   title: 'Master AHTS',
   slug: 'master-ahts',
-  rank: { id: RANK, name: 'Master' },
+  ranks: [{ id: RANK, name: 'Master' }],
   vessel_type: { id: 'v', name: 'AHTS' },
-  department: 'deck',
+  departments: ['deck'],
   location: 'Batam',
   employment_type: 'contract',
   closing_date: '2027-03-31',
@@ -137,6 +137,21 @@ describe('vacancy page', () => {
     expect(screen.getByRole('form', { name: 'Job application' })).toBeInTheDocument()
     expect(container.innerHTML).toContain('"@type":"JobPosting"')
     expect(container.innerHTML).toContain('validThrough')
+  })
+
+  it('lists every rank and department of a vacancy that has several', async () => {
+    api.findVacancy.mockResolvedValue({
+      ...DETAIL,
+      ranks: [
+        { id: RANK, name: 'Master' },
+        { id: 'c0ffee00-0000-4000-8000-000000000002', name: 'Chief Officer' },
+      ],
+      departments: ['deck', 'engine'],
+    })
+    render(await VacancyPage({ params: Promise.resolve({ slug: 'master-ahts' }) }))
+    expect(screen.getAllByText('Master, Chief Officer').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Deck, Engine').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Ranks').length).toBeGreaterThan(0)
   })
 
   it('shows a closed notice and no form for a closed vacancy', async () => {

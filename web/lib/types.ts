@@ -104,9 +104,9 @@ export interface VacancyCard {
   id: string
   title: string
   slug: string
-  rank: Rank
+  ranks: Rank[]
   vessel_type: Rank | null
-  department: string
+  departments: string[]
   location: string
   employment_type: 'contract' | 'permanent'
   closing_date: string | null

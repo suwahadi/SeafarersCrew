@@ -6,6 +6,7 @@ import { Link, useBlocker, useNavigate, useParams } from 'react-router'
 import { errorMessage } from '@/api/client'
 import { vacanciesApi, type Vacancy, type VacancyStatus } from '@/api/vacancies'
 import { RichTextEditor } from '@/components/editor/RichTextEditor'
+import { MultiSelect } from '@/components/forms/MultiSelect'
 import { TagInput } from '@/components/forms/TagInput'
 import { Button } from '@/components/ui/Button'
 import { Icon } from '@/components/ui/Icon'
@@ -135,9 +136,16 @@ export function VacancyForm({ vacancy }: { vacancy: Vacancy | undefined }) {
     ? 'Leave blank to keep the current slug. Changing it redirects the old address.'
     : 'Leave blank to generate it from the title.'
 
-  const onRankChange = (rankId: string) => {
-    const rank = options.ranks.find((r) => r.id === rankId)
-    if (rank && !formState.dirtyFields.department) setValue('department', rank.department, { shouldDirty: true })
+  const rankOptions = [
+    ...options.ranks.map((r) => ({ value: r.id, label: r.name })),
+    ...(vacancy?.ranks ?? []).filter((r) => !options.ranks.some((o) => o.id === r.id)).map((r) => ({ value: r.id, label: `${r.name} (inactive)` })),
+  ]
+
+  const onRanksChange = (rankIds: string[]) => {
+    setValue('rank_ids', rankIds, { shouldDirty: true, shouldValidate: formState.isSubmitted })
+    if (formState.dirtyFields.departments) return
+    const departments = DEPARTMENTS.map((d) => d.value).filter((d) => options.ranks.some((r) => rankIds.includes(r.id) && r.department === d))
+    if (departments.length > 0) setValue('departments', departments, { shouldValidate: formState.isSubmitted })
   }
 
   return (
@@ -192,13 +200,20 @@ export function VacancyForm({ vacancy }: { vacancy: Vacancy | undefined }) {
                 </code>
               </p>
             </div>
-            <SelectField
-              label="Rank"
-              required
-              placeholder="Select a rank"
-              options={options.ranks.map((r) => ({ value: r.id, label: r.name }))}
-              error={formState.errors.rank_id?.message}
-              {...register('rank_id', { onChange: (e: { target: { value: string } }) => onRankChange(e.target.value) })}
+            <Controller
+              control={control}
+              name="rank_ids"
+              render={({ field }) => (
+                <MultiSelect
+                  label="Ranks"
+                  required
+                  placeholder="Select one or more ranks"
+                  options={rankOptions}
+                  value={field.value}
+                  onChange={onRanksChange}
+                  error={formState.errors.rank_ids?.message}
+                />
+              )}
             />
             <SelectField
               label="Vessel type"
@@ -207,7 +222,21 @@ export function VacancyForm({ vacancy }: { vacancy: Vacancy | undefined }) {
               error={formState.errors.vessel_type_id?.message}
               {...register('vessel_type_id')}
             />
-            <SelectField label="Department" required options={[...DEPARTMENTS]} error={formState.errors.department?.message} {...register('department')} />
+            <Controller
+              control={control}
+              name="departments"
+              render={({ field }) => (
+                <MultiSelect
+                  label="Departments"
+                  required
+                  placeholder="Select one or more departments"
+                  options={[...DEPARTMENTS]}
+                  value={field.value}
+                  onChange={(v) => field.onChange(DEPARTMENTS.map((d) => d.value).filter((d) => v.includes(d)))}
+                  error={formState.errors.departments?.message}
+                />
+              )}
+            />
             <SelectField label="Employment type" required options={[...EMPLOYMENT_TYPES]} error={formState.errors.employment_type?.message} {...register('employment_type')} />
             <TextField label="Location" error={formState.errors.location?.message} {...register('location')} />
             <TextField label="Duration" hint="For example 9 months." error={formState.errors.duration?.message} {...register('duration')} />
