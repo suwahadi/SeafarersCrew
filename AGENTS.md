@@ -148,6 +148,7 @@ web/
   - Good: `Add relief plan conflict check for overlapping dates`
   - Bad: `update`, `fix stuff`
 - Never add co-author trailers or attribution for Anthropic, Claude, or any AI tool. No `Co-Authored-By:` lines and no `Generated with` lines.
+- Author every commit as `suwahadi <suwahadi@gmail.com>` and push directly to `main`; there are no other branches.
 - One logical change per commit; do not mix unrelated formatting changes.
 - CI must be green before merging.
 
@@ -158,3 +159,4 @@ web/
 - [ ] No comments in non-test code.
 - [ ] No data fetching was removed or deferred for performance.
 - [ ] Commit message is descriptive and has no AI attribution.
+- [ ] Commit author is `suwahadi <suwahadi@gmail.com>` and it is pushed to `main`.
