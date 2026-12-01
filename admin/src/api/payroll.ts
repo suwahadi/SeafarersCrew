@@ -66,6 +66,8 @@ export interface PayrollPreviewRow {
   status: PayrollRowStatus
   employee_no: string
   crew_name: string
+  rank_code: string
+  vessel_name: string
   bank_name: string
   account_name: string
   account_number: string

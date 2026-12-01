@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"strings"
 	"testing"
@@ -16,6 +17,9 @@ import (
 
 type wbRow struct {
 	emp     any
+	rank    string
+	vessel  string
+	noPlace bool
 	bank    string
 	holder  string
 	account any
@@ -99,8 +103,10 @@ func buildPayrollWorkbook(t *testing.T, opt wbOptions, rows ...wbRow) []byte {
 		require.NoError(t, f.SetCellValue(sheet, "B"+n, i+1))
 		require.NoError(t, f.SetCellStr(sheet, "C"+n, "CREW "+n))
 		setWorkbookCell(t, f, sheet, "D"+n, r.emp)
-		require.NoError(t, f.SetCellStr(sheet, "E"+n, "2E"))
-		require.NoError(t, f.SetCellStr(sheet, "F"+n, "MV. CONTOH"))
+		if !r.noPlace {
+			require.NoError(t, f.SetCellStr(sheet, "E"+n, cmp.Or(r.rank, "2E")))
+			require.NoError(t, f.SetCellStr(sheet, "F"+n, cmp.Or(r.vessel, "MV. CONTOH")))
+		}
 		require.NoError(t, f.SetCellStr(sheet, "G"+n, r.bank))
 		require.NoError(t, f.SetCellStr(sheet, "H"+n, r.holder))
 		setWorkbookCell(t, f, sheet, "I"+n, r.account)

@@ -20,6 +20,8 @@ import (
 type WorkbookRow struct {
 	Line           int
 	EmployeeNo     string
+	RankCode       string
+	VesselName     string
 	BankName       string
 	AccountName    string
 	AccountNumber  string
@@ -33,10 +35,12 @@ type WorkbookRow struct {
 const (
 	payrollHeaderScanRows = 20
 	maxPayrollRemark      = 300
+	maxPayrollRank        = 40
+	maxPayrollVessel      = 120
 )
 
 var payrollHeaderKeys = map[string]string{
-	"employeeid": "employee_no", "bank": "bank_name", "nameaccount": "account_name", "accountno": "account_number",
+	"employeeid": "employee_no", "rank": "rank_code", "vessel": "vessel_name", "bank": "bank_name", "nameaccount": "account_name", "accountno": "account_number",
 	"usd": "usd", "idr": "idr", "date": "date", "remark": "remark",
 }
 
@@ -229,6 +233,8 @@ func (p payrollSheet) row(row []string, i int) WorkbookRow {
 	r := WorkbookRow{
 		Line:          i + 1,
 		EmployeeNo:    p.raw(row, "employee_no"),
+		RankCode:      p.raw(row, "rank_code"),
+		VesselName:    p.raw(row, "vessel_name"),
 		BankName:      p.raw(row, "bank_name"),
 		AccountName:   p.raw(row, "account_name"),
 		AccountNumber: p.raw(row, "account_number"),
@@ -251,6 +257,12 @@ func (p payrollSheet) row(row []string, i int) WorkbookRow {
 	var ok bool
 	if r.Date, ok = parsePayrollDate(p.raw(row, "date")); !ok {
 		errs["date"] = "The date could not be read."
+	}
+	if len([]rune(r.RankCode)) > maxPayrollRank {
+		errs["rank_code"] = fmt.Sprintf("The rank may not exceed %d characters.", maxPayrollRank)
+	}
+	if len([]rune(r.VesselName)) > maxPayrollVessel {
+		errs["vessel_name"] = fmt.Sprintf("The vessel may not exceed %d characters.", maxPayrollVessel)
 	}
 	if len([]rune(r.Remark)) > maxPayrollRemark {
 		errs["remark"] = fmt.Sprintf("The remark may not exceed %d characters.", maxPayrollRemark)

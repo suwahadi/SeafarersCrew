@@ -135,7 +135,7 @@ func TestPayrollImport_Statuses(t *testing.T) {
 		wbRow{emp: 900101, bank: "BANK CENTRAL ASIA", holder: "RINA", account: "5500000001", idr: 8000000},
 		wbRow{emp: 999999, bank: "BNI", holder: "X", account: "1", idr: 1000},
 		wbRow{emp: 900101, account: "3200000001"},
-		wbRow{emp: 900102, account: "555", idr: 1000},
+		wbRow{emp: 900102, account: "555", idr: 1000, noPlace: true},
 	)
 	rows := byLine(p)
 	assert.Equal(t, PayrollRowValid, rows[10].Status)
@@ -147,7 +147,7 @@ func TestPayrollImport_Statuses(t *testing.T) {
 	assert.Equal(t, PayrollRowError, rows[13].Status)
 	assert.Equal(t, "IDR is required.", rows[13].Errors["idr"])
 	assert.Equal(t, PayrollRowValid, rows[14].Status)
-	assert.Equal(t, []string{"No contract covers this period; rank and vessel are left empty."}, rows[14].Warnings)
+	assert.Equal(t, []string{"No contract covers this period and the file has no rank or vessel; they are left empty."}, rows[14].Warnings)
 
 	assert.Equal(t, 5, p.Total)
 	assert.Equal(t, 2, p.Valid)
@@ -156,10 +156,33 @@ func TestPayrollImport_Statuses(t *testing.T) {
 	assert.Equal(t, 1, p.WithWarnings)
 }
 
+func TestPayrollImport_RankAndVesselComeFromTheFileThenTheContract(t *testing.T) {
+	fx := newPayrollImportFixture()
+	fx.store.accounts[fx.crewB.ID] = []model.BankAccount{{ID: uuid.New(), CrewID: fx.crewB.ID, BankName: "BCA", AccountName: "ADE", AccountNumber: "555", IsPrimary: true}}
+	p := fx.validate(t,
+		wbRow{emp: 900101, account: "3200000001", idr: 1000, rank: "CO", vessel: "RAWABI 64"},
+		wbRow{emp: 900101, account: "3200000001", idr: 1000, noPlace: true},
+		wbRow{emp: 900102, account: "555", idr: 1000, rank: "2E", vessel: "RAWABI FREEDOM"},
+	)
+	rows := byLine(p)
+	assert.Equal(t, "CO", rows[10].RankCode, "the file wins over the contract")
+	assert.Equal(t, "RAWABI 64", rows[10].VesselName)
+	assert.Equal(t, "2E", rows[11].RankCode, "blank cells fall back to the covering contract")
+	assert.Equal(t, "MV. NUSA 52", rows[11].VesselName)
+	assert.Equal(t, "RAWABI FREEDOM", rows[12].VesselName, "crew without a covering contract keep the file values")
+	assert.Empty(t, rows[12].Warnings)
+
+	staged := fx.staged(t, p.Token)
+	require.Len(t, staged.Lines, 3)
+	assert.Equal(t, "RAWABI 64", staged.Lines[0].Line.VesselName)
+	assert.Equal(t, "MV. NUSA 52", staged.Lines[1].Line.VesselName)
+	assert.Equal(t, "2E", staged.Lines[2].Line.RankCode)
+}
+
 func TestPayrollImport_AccountMatching(t *testing.T) {
 	fx := newPayrollImportFixture()
 	p := fx.validate(t,
-		wbRow{emp: 900101, account: "3200 000-001", idr: 1},
+		wbRow{emp: 900101, account: "3200 000-001", idr: 1, noPlace: true},
 		wbRow{emp: 900101, account: int64(123456789), idr: 2},
 		wbRow{emp: 900101, bank: "BANK RAKYAT INDONESIA", holder: "FAJAR NUGROHO", account: int64(400000002), idr: 3},
 		wbRow{emp: 900101, bank: "BANK CENTRAL ASIA", holder: "RINA", account: "5500000001", idr: 4},

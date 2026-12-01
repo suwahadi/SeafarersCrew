@@ -7221,6 +7221,8 @@ components:
       - status
       - employee_no
       - crew_name
+      - rank_code
+      - vessel_name
       - bank_name
       - account_name
       - account_number
@@ -7242,6 +7244,14 @@ components:
           type: string
         crew_name:
           type: string
+        rank_code:
+          type: string
+          description: Rank from the Rank column of the file; when that cell is blank, the rank code of
+            the contract that covers the period.
+        vessel_name:
+          type: string
+          description: Vessel from the Vessel column of the file; when that cell is blank, the vessel
+            of the contract that covers the period.
         bank_name:
           type: string
         account_name:
@@ -15922,9 +15932,10 @@ paths:
       description: 'Upload the bank-transfer workbook (multipart field `file`, .xlsx). The first visible
         sheet with a header row holding Employee ID, ACCOUNT NO and IDR is read; letterhead rows and the
         total row are skipped. Every row must match a crew member by Employee ID (case and leading zeros
-        ignored). An account number the crew member does not have yet is marked new_account and is added
-        to the crew profile on commit. Nothing changes here; a token is returned only when no row has
-        an error. Limits: 5000 rows and the upload size from Settings.'
+        ignored). Rank and Vessel are taken from their columns in the file; a blank cell falls back to
+        the contract that covers the period. An account number the crew member does not have yet is marked
+        new_account and is added to the crew profile on commit. Nothing changes here; a token is returned
+        only when no row has an error. Limits: 5000 rows and the upload size from Settings.'
       parameters:
       - name: period
         in: path

@@ -10,6 +10,8 @@ function row(line: number, status: PayrollPreviewRow['status'], extra: Partial<P
     status,
     employee_no: '900101',
     crew_name: 'Budi Santoso',
+    rank_code: '2E',
+    vessel_name: 'RAWABI 52',
     bank_name: 'BANK NEGARA INDONESIA',
     account_name: 'BUDI SANTOSO',
     account_number: '3200000001',
@@ -99,6 +101,10 @@ describe('PayrollImportDialog', () => {
     expect(screen.getByText('Error')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Confirm import' })).toBeDisabled()
     expect(screen.getByText(/Fix the rows marked Error/)).toBeInTheDocument()
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
+      expect.arrayContaining(['Rank', 'Vessel']),
+    )
+    expect(screen.getAllByText('RAWABI 52').length).toBeGreaterThan(0)
   })
 
   it('warns when the file has fewer rows than the period', async () => {
@@ -115,13 +121,13 @@ describe('PayrollImportDialog', () => {
         rows: [
           row(10, 'valid'),
           row(11, 'new_account', {
-            warnings: ['No contract covers this period; rank and vessel are left empty.'],
+            warnings: ['No contract covers this period and the file has no rank or vessel; they are left empty.'],
           }),
         ],
       }),
     )
     expect(await screen.findByText('New account')).toBeInTheDocument()
-    expect(screen.getByText('No contract covers this period; rank and vessel are left empty.')).toBeInTheDocument()
+    expect(screen.getByText('No contract covers this period and the file has no rank or vessel; they are left empty.')).toBeInTheDocument()
     expect(screen.getByText('2 rows: 1 valid, 1 new account, 0 errors · replaces 0 existing rows')).toBeInTheDocument()
   })
 

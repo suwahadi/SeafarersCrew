@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,7 +31,7 @@ const (
 )
 
 const (
-	warnNoContract  = "No contract covers this period; rank and vessel are left empty."
+	warnNoContract  = "No contract covers this period and the file has no rank or vessel; they are left empty."
 	warnLeadingZero = "The account number was stored as a number in the file; check that no leading zero is missing."
 )
 
@@ -40,6 +41,8 @@ type PayrollPreviewRow struct {
 	Status        string            `json:"status"`
 	EmployeeNo    string            `json:"employee_no"`
 	CrewName      string            `json:"crew_name"`
+	RankCode      string            `json:"rank_code"`
+	VesselName    string            `json:"vessel_name"`
 	BankName      string            `json:"bank_name"`
 	AccountName   string            `json:"account_name"`
 	AccountNumber string            `json:"account_number"`
@@ -250,11 +253,14 @@ func (b *payrollBuilder) check(r WorkbookRow) (PayrollPreviewRow, repository.Pay
 	default:
 		row.CrewName = crew.FullName
 		line.CrewID, line.CrewName, line.EmployeeNo = crew.ID, crew.FullName, crew.EmployeeNo
+		line.RankCode, line.VesselName = r.RankCode, r.VesselName
 		if placement, ok := b.lookups.placements[crew.ID]; ok {
-			line.RankCode, line.VesselName = placement.RankCode, placement.VesselName
-		} else {
+			line.RankCode = cmp.Or(line.RankCode, placement.RankCode)
+			line.VesselName = cmp.Or(line.VesselName, placement.VesselName)
+		} else if line.RankCode == "" && line.VesselName == "" {
 			row.Warnings = append(row.Warnings, warnNoContract)
 		}
+		row.RankCode, row.VesselName = line.RankCode, line.VesselName
 		if r.AccountNumber != "" {
 			staged.NewAccountKey = b.account(crew, r, &row, &line, errs)
 		}

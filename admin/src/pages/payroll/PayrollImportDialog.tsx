@@ -18,6 +18,8 @@ const status: Record<PayrollRowStatus, { tone: Tone; label: string }> = {
 
 const columnLabel: Record<string, string> = {
   employee_no: 'Employee ID',
+  rank_code: 'Rank',
+  vessel_name: 'Vessel',
   account_number: 'Account no.',
   bank_name: 'Bank',
   account_name: 'Account name',
@@ -139,7 +141,7 @@ export function PayrollImportDialog({ periodId, onClose }: Props) {
               <table className="min-w-full divide-y divide-slate-200 text-sm">
                 <thead className="sticky top-0 bg-slate-50">
                   <tr>
-                    {['Line', 'Status', 'Employee ID', 'Name', 'Bank', 'Account no.', 'IDR', 'Notes'].map((h) => (
+                    {['Line', 'Status', 'Employee ID', 'Name', 'Rank', 'Vessel', 'Bank', 'Account no.', 'IDR', 'Notes'].map((h) => (
                       <th key={h} scope="col" className="px-3 py-2 text-left text-xs font-semibold whitespace-nowrap text-slate-600 uppercase">
                         {h}
                       </th>
@@ -155,6 +157,8 @@ export function PayrollImportDialog({ periodId, onClose }: Props) {
                       </td>
                       <td className="px-3 py-1.5 font-mono">{r.employee_no}</td>
                       <td className="px-3 py-1.5 whitespace-nowrap">{r.crew_name}</td>
+                      <td className="px-3 py-1.5 whitespace-nowrap">{r.rank_code}</td>
+                      <td className="px-3 py-1.5 whitespace-nowrap">{r.vessel_name}</td>
                       <td className="px-3 py-1.5 whitespace-nowrap">{r.bank_name}</td>
                       <td className="px-3 py-1.5 font-mono whitespace-nowrap">{r.account_number}</td>
                       <td className="px-3 py-1.5 text-right whitespace-nowrap tabular-nums">{r.amount_idr ? formatMoney(r.amount_idr, 'IDR', 0) : ''}</td>
