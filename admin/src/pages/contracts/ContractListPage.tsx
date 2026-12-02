@@ -1,17 +1,19 @@
 import type { ColumnDef } from '@tanstack/react-table'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { contractsApi, type Contract } from '@/api/contracts'
 import { DataGrid } from '@/components/datagrid/DataGrid'
 import { Button } from '@/components/ui/Button'
 import { Icon } from '@/components/ui/Icon'
+import { IconButton } from '@/components/ui/IconButton'
 import { FilterField, filterClass } from '@/components/ui/Field'
 import { PageHeader } from '@/components/ui/Layout'
 import { useOptions } from '@/hooks/useOptions'
 import { formatDate, formatMoney } from '@/lib/format'
 import { StatusBadge } from './ContractStatusBadge'
+import { DeleteContractDialog } from './DeleteContractDialog'
 
-const columns: ColumnDef<Contract>[] = [
+const contractColumns = (onDelete: (contract: Contract) => void): ColumnDef<Contract>[] => [
   {
     id: 'id',
     accessorFn: (r) => r.id,
@@ -36,6 +38,23 @@ const columns: ColumnDef<Contract>[] = [
     cell: ({ row }) => formatMoney(row.original.basic_salary, row.original.currency_code, row.original.currency_decimals),
   },
   { id: 'status', accessorFn: (r) => r.status, header: 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+  {
+    id: 'actions',
+    header: '',
+    enableSorting: false,
+    enableHiding: false,
+    cell: ({ row }) => (
+      <IconButton
+        icon="trash"
+        tone="danger"
+        label={`Delete contract ${row.original.id}`}
+        onClick={(e) => {
+          e.stopPropagation()
+          onDelete(row.original)
+        }}
+      />
+    ),
+  },
   { id: 'created_at', accessorFn: (r) => r.created_at, header: 'Created', cell: ({ row }) => formatDate(row.original.created_at) },
 ]
 
@@ -51,6 +70,8 @@ export default function ContractListPage() {
   const navigate = useNavigate()
   const { options } = useOptions()
   const [filters, setFilters] = useState<Record<string, string>>({})
+  const [deleting, setDeleting] = useState<Contract | null>(null)
+  const columns = useMemo(() => contractColumns(setDeleting), [])
   const set = (key: string, value: string) => setFilters((f) => ({ ...f, [key]: value }))
   const principals = options.companies.filter((c) => c.type !== 'company')
   const select = filterClass
@@ -130,6 +151,7 @@ export default function ContractListPage() {
           return { rows: res.data, total: res.meta.total }
         }}
       />
+      <DeleteContractDialog contract={deleting} onClose={() => setDeleting(null)} />
     </>
   )
 }

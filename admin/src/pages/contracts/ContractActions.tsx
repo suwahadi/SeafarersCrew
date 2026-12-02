@@ -13,6 +13,7 @@ import { Card } from '@/components/ui/Layout'
 import { ConfirmDialog, Modal } from '@/components/ui/Modal'
 import { useToast } from '@/components/ui/Toast'
 import { todayISO } from '@/lib/format'
+import { DeleteContractDialog } from './DeleteContractDialog'
 
 type Dialog = 'activate' | 'complete' | 'terminate' | 'delete' | 'email' | null
 
@@ -59,16 +60,6 @@ export function ContractActions({ contract }: { contract: Contract }) {
     },
     onError: fail,
   })
-  const remove = useMutation({
-    mutationFn: () => contractsApi.remove(contract.id),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['grid', 'contracts'] })
-      qc.removeQueries({ queryKey: ['contract', contract.id] })
-      toast.success('Draft contract deleted.')
-      void navigate('/contracts', { replace: true })
-    },
-    onError: fail,
-  })
 
   const open = (d: Dialog) => {
     setError(null)
@@ -90,11 +81,9 @@ export function ContractActions({ contract }: { contract: Contract }) {
               Terminate
             </Button>
           ) : null}
-          {contract.status === 'draft' ? (
-            <Button variant="danger" icon={<Icon name="trash" />} onClick={() => open('delete')}>
-              Delete draft
-            </Button>
-          ) : null}
+          <Button variant="danger" icon={<Icon name="trash" />} onClick={() => open('delete')}>
+            Delete
+          </Button>
           <Button variant="secondary" icon={<Icon name="file" />} onClick={() => void navigate(`/documents/new?kind=sea&related_id=${contract.id}`)}>
             Generate SEA
           </Button>
@@ -143,20 +132,10 @@ export function ContractActions({ contract }: { contract: Contract }) {
         onConfirm={() => activate.mutate()}
         onClose={close}
       />
-      <ConfirmDialog
-        open={dialog === 'delete'}
-        title="Delete draft contract"
-        message={
-          <>
-            <p>This permanently deletes draft contract {contract.id}.</p>
-            {error ? <p role="alert" className="mt-2 text-red-700">{error}</p> : null}
-          </>
-        }
-        confirmLabel="Delete"
-        danger
-        loading={remove.isPending}
-        onConfirm={() => remove.mutate()}
+      <DeleteContractDialog
+        contract={dialog === 'delete' ? contract : null}
         onClose={close}
+        onDeleted={() => void navigate('/contracts', { replace: true })}
       />
       <Modal
         open={dialog === 'complete'}

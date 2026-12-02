@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ApiError, errorMessage } from '@/api/client'
+import { contractsApi } from '@/api/contracts'
 import { crewKeys, crewsApi, type Crew, type StatusAction } from '@/api/crews'
 import { filesApi } from '@/api/files'
 import { Button } from '@/components/ui/Button'
@@ -169,11 +170,17 @@ function CrewDetail({ crew }: { crew: Crew }) {
     onError: (err) => setActionError(errorMessage(err)),
   })
 
+  const contractCount = useQuery({
+    queryKey: ['contracts', 'count', crew.id],
+    queryFn: async () => (await contractsApi.list({ crew_id: crew.id, per_page: 10 })).meta.total,
+    enabled: deleting,
+  })
+
   const remove = useMutation({
     mutationFn: () => crewsApi.remove(crew.id),
     onSuccess: () => {
       qc.removeQueries({ queryKey: crewKeys.detail(crew.id) })
-      void qc.invalidateQueries({ queryKey: ['grid', 'crews'] })
+      void qc.invalidateQueries({ queryKey: ['grid'] })
       toast.success('Crew deleted.')
       setDirty({})
       void navigate('/crews', { replace: true })
@@ -225,7 +232,21 @@ function CrewDetail({ crew }: { crew: Crew }) {
       <ConfirmDialog
         open={deleting}
         title="Delete crew"
-        message={`Delete ${crew.full_name} (${crew.id}) and all related records? This cannot be undone.`}
+        message={
+          <div className="space-y-2">
+            <p>
+              Delete {crew.full_name} ({crew.id}) and all related records? This cannot be undone.
+            </p>
+            {contractCount.data ? (
+              <p>
+                {contractCount.data === 1
+                  ? 'Their contract is deleted too, with its relief plans'
+                  : `All ${contractCount.data} of their contracts are deleted too, with their relief plans`}
+                , and any open relief plan naming them as reliever is removed.
+              </p>
+            ) : null}
+          </div>
+        }
         confirmLabel="Delete crew"
         danger
         loading={remove.isPending}
