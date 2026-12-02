@@ -1,8 +1,8 @@
 # Domain Caddyfile for rl-indo.com (activated 2026-11-29).
 # Apex serves the public website + public API (same layout as the IP setup),
 # panel.rl-indo.com serves the admin panel + admin API, and the original IP
-# blocks are kept for direct-IP access, the :8443 admin fallback and the
-# bundled S3 store on :8333 (presigned links use the IP endpoint).
+# blocks are kept for direct-IP access and the :8443 admin fallback.
+# The bundled S3 store is internal only: files are streamed by the admin API.
 {
 	email admin@rl-indo.com
 	# Clients never send SNI for an IP address, so pick the IP certificate for them.
@@ -94,18 +94,6 @@ https://149.41.201.39:8443 {
 		try_files {path} /index.html
 		file_server
 	}
-}
-
-# Bundled S3 store, so presigned download links work in the browser.
-https://149.41.201.39:8333 {
-	import ip_tls
-	reverse_proxy s3:8333
-}
-
-# Bundled S3 store on a subdomain (added 2026-11-29), so presigned download
-# links work on 443 without the raw IP:8333 endpoint.
-https://files.rl-indo.com {
-	reverse_proxy s3:8333
 }
 
 https://www.pembantu.web.id {
