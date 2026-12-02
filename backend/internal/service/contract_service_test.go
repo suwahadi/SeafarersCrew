@@ -282,7 +282,6 @@ func TestContractLifecycle(t *testing.T) {
 
 	_, err = f.svc.Activate(ctx, k.PublicID)
 	requireAppErr(t, err, "contract_not_draft")
-	requireAppErr(t, f.svc.Delete(ctx, k.PublicID), "contract_not_draft")
 
 	_, err = f.svc.Terminate(ctx, k.PublicID, date(2027, 1, 15), "  ")
 	requireAppErr(t, err, "validation_failed")
@@ -370,6 +369,19 @@ func TestDraftContractIsFreelyEditableAndDeletable(t *testing.T) {
 	require.NoError(t, f.svc.Delete(ctx, k.PublicID))
 	_, err = f.svc.Get(ctx, k.PublicID)
 	requireAppErr(t, err, "not_found")
+}
+
+func TestContractsOfEveryStatusCanBeDeleted(t *testing.T) {
+	f := newContractFixture(t)
+	ctx := context.Background()
+	k, err := f.svc.Create(ctx, f.input())
+	require.NoError(t, err)
+	_, err = f.svc.Activate(ctx, k.PublicID)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.Delete(ctx, k.PublicID), "an Active contract can be deleted")
+	_, err = f.svc.Get(ctx, k.PublicID)
+	requireAppErr(t, err, "not_found")
+	requireAppErr(t, f.svc.Delete(ctx, k.PublicID), "not_found")
 }
 
 func TestCurrentAssignment(t *testing.T) {

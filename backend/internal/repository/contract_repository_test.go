@@ -108,6 +108,7 @@ func TestContractRepositoryStoresAllowancesAndTotals(t *testing.T) {
 	require.NoError(t, w.contracts.SoftDelete(ctx, got.ID))
 	_, err = w.contracts.GetByPublicID(ctx, "CONTRACT3")
 	assert.ErrorIs(t, err, repository.ErrNotFound)
+	assert.ErrorIs(t, w.contracts.SoftDelete(ctx, got.ID), repository.ErrNotFound)
 }
 
 func TestActivationAndFinishUpdateCrewAndRecordOneExperience(t *testing.T) {
@@ -245,4 +246,82 @@ func TestReliefPlansSuggestionsTimelineAndCompletion(t *testing.T) {
 	page, err := w.plans.List(ctx, model.ReliefPlanFilter{RelieverPublicID: "busybusy2"}, 10, 0)
 	require.NoError(t, err)
 	assert.Equal(t, 1, page.Total)
+}
+
+func countRows(t *testing.T, sql string, args ...any) int {
+	t.Helper()
+	var n int
+	require.NoError(t, testDB.QueryRow(context.Background(), sql, args...).Scan(&n))
+	return n
+}
+
+func TestDeletingAnActiveContractRemovesItsReliefPlansAndReleasesTheCrew(t *testing.T) {
+	w := setupContractWorld(t)
+	ctx := context.Background()
+	crew := createCrew(t, w.crews, "CREWKKKK2", "Budi", &w.master, nil, "")
+	reliever := createCrew(t, w.crews, "RELIEVER2", "Reliever", &w.master, nil, "")
+	k := w.create(t, w.draft(crew, "USD", d(2026, 5, 1)), "CONTRACT2")
+	require.NoError(t, w.contracts.Activate(ctx, k.ID, crew))
+	_, err := w.plans.Create(ctx, model.ReliefPlan{ContractID: k.ID, RelieverCrewID: reliever, PlannedReliefDate: d(2026, 10, 1), Status: model.ReliefPlanned})
+	require.NoError(t, err)
+
+	require.NoError(t, w.contracts.SoftDelete(ctx, k.ID))
+
+	_, err = w.contracts.GetByID(ctx, k.ID)
+	assert.ErrorIs(t, err, repository.ErrNotFound)
+	assert.Equal(t, "available", crewStatus(t, crew), "the crew member is no longer on board")
+	assert.Zero(t, countRows(t, `SELECT count(*) FROM relief_plans WHERE contract_id = $1`, k.ID))
+	_, err = w.contracts.ActiveForCrew(ctx, crew)
+	assert.ErrorIs(t, err, repository.ErrNotFound)
+	again := w.create(t, w.draft(crew, "USD", d(2026, 6, 1)), "CONTRACT3")
+	assert.NoError(t, w.contracts.Activate(ctx, again.ID, crew), "a new contract can be activated afterwards")
+}
+
+func TestDeletingAFinishedContractRemovesOnlyItsOwnExperience(t *testing.T) {
+	w := setupContractWorld(t)
+	ctx := context.Background()
+	crew := createCrew(t, w.crews, "CREWKKKK2", "Budi", &w.master, nil, "")
+	k := w.create(t, w.draft(crew, "USD", d(2026, 1, 1)), "CONTRACT2")
+	require.NoError(t, w.contracts.Activate(ctx, k.ID, crew))
+	active, err := w.contracts.GetByID(ctx, k.ID)
+	require.NoError(t, err)
+	off := d(2026, 6, 30)
+	require.NoError(t, w.contracts.Finish(ctx, k.ID, crew, model.ContractCompleted, off, "", service.ContractExperience(active, off, "")))
+	manualOff := d(2025, 12, 1)
+	_, err = w.records.SaveExperience(ctx, model.Experience{CrewID: crew, VesselName: "MV Old", RankID: w.master, SignOnDate: d(2025, 6, 1), SignOffDate: &manualOff, Status: "sign_off"})
+	require.NoError(t, err)
+
+	require.NoError(t, w.contracts.SoftDelete(ctx, k.ID))
+
+	exps, err := w.records.ListExperiences(ctx, crew)
+	require.NoError(t, err)
+	require.Len(t, exps, 1, "the manual Experience stays")
+	assert.Equal(t, "manual", exps[0].Source)
+	assert.Equal(t, "sign_off", crewStatus(t, crew), "deleting a finished contract leaves the crew status alone")
+}
+
+func TestDeletingACrewMemberDeletesTheirContractsAndOpenReliefs(t *testing.T) {
+	w := setupContractWorld(t)
+	ctx := context.Background()
+	leaving := createCrew(t, w.crews, "LEAVING22", "Leaving", &w.master, nil, "")
+	other := createCrew(t, w.crews, "OTHERKK22", "Other", &w.master, nil, "")
+	active := w.create(t, w.draft(leaving, "USD", d(2026, 5, 1)), "CONTRACT2")
+	require.NoError(t, w.contracts.Activate(ctx, active.ID, leaving))
+	draft := w.create(t, w.draft(leaving, "USD", d(2026, 12, 1)), "CONTRACT3")
+	otherK := w.create(t, w.draft(other, "USD", d(2026, 5, 1)), "CONTRACT4")
+	require.NoError(t, w.contracts.Activate(ctx, otherK.ID, other))
+	_, err := w.plans.Create(ctx, model.ReliefPlan{ContractID: otherK.ID, RelieverCrewID: leaving, PlannedReliefDate: d(2026, 10, 1), Status: model.ReliefConfirmed})
+	require.NoError(t, err)
+
+	require.NoError(t, w.crews.SoftDelete(ctx, leaving))
+
+	for _, id := range []uuid.UUID{active.ID, draft.ID} {
+		_, err := w.contracts.GetByID(ctx, id)
+		assert.ErrorIs(t, err, repository.ErrNotFound)
+	}
+	assert.Zero(t, countRows(t, `SELECT count(*) FROM relief_plans WHERE reliever_crew_id = $1`, leaving), "open reliefs naming the deleted crew are gone")
+	kept, err := w.contracts.GetByID(ctx, otherK.ID)
+	require.NoError(t, err)
+	assert.Equal(t, model.ContractActive, kept.Status, "other crew contracts are untouched")
+	assert.ErrorIs(t, w.crews.SoftDelete(ctx, leaving), repository.ErrNotFound)
 }

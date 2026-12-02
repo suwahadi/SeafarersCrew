@@ -117,20 +117,19 @@ func (s *CrewService) Update(ctx context.Context, publicID string, c model.Crew)
 	return s.crews.GetByID(ctx, cur.ID)
 }
 
-// Delete soft-deletes a crew member that holds no Active contract.
+// Delete soft-deletes a crew member together with all their contracts.
 func (s *CrewService) Delete(ctx context.Context, publicID string) error {
 	c, err := s.Get(ctx, publicID)
 	if err != nil {
 		return err
 	}
-	active, err := s.crews.HasActiveContract(ctx, c.ID)
-	if err != nil {
+	if err := s.crews.SoftDelete(ctx, c.ID); err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return apperr.NotFound("Crew")
+		}
 		return err
 	}
-	if active {
-		return apperr.Conflict("crew_on_board", "The crew member has an active contract and cannot be deleted.")
-	}
-	return s.crews.SoftDelete(ctx, c.ID)
+	return nil
 }
 
 // ChangeStatus applies a manual status action (PRD 11.2).

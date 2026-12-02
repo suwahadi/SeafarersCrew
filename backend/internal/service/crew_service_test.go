@@ -206,14 +206,13 @@ func TestGetRejectsMalformedPublicID(t *testing.T) {
 	requireAppErr(t, err, "not_found")
 }
 
-func TestDeleteAndStatusChangeBlockedWhileOnBoard(t *testing.T) {
+func TestStatusChangeBlockedWhileOnBoardButDeleteAllowed(t *testing.T) {
 	f := newCrewFixture(t)
 	ctx := context.Background()
 	c, err := f.svc.Create(ctx, model.Crew{FullName: "A"})
 	require.NoError(t, err)
 	f.crews.activeRank[c.ID] = uuid.New()
 
-	requireAppErr(t, f.svc.Delete(ctx, c.PublicID), "crew_on_board")
 	_, err = f.svc.ChangeStatus(ctx, c.PublicID, ActionMedicalLeave, "")
 	requireAppErr(t, err, "crew_on_board")
 
@@ -222,7 +221,14 @@ func TestDeleteAndStatusChangeBlockedWhileOnBoard(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, StatusBlacklisted, updated.StatusCode)
 	assert.Equal(t, "Fake certificate", updated.StatusReason)
-	require.NoError(t, f.svc.Delete(ctx, c.PublicID))
+
+	on, err := f.svc.Create(ctx, model.Crew{FullName: "B"})
+	require.NoError(t, err)
+	f.crews.activeRank[on.ID] = uuid.New()
+	require.NoError(t, f.svc.Delete(ctx, on.PublicID), "a crew member on board can be deleted; the repository removes their contracts")
+	_, err = f.svc.Get(ctx, on.PublicID)
+	requireAppErr(t, err, "not_found")
+	requireAppErr(t, f.svc.Delete(ctx, on.PublicID), "not_found")
 }
 
 func TestComplianceUsesActiveContractRankBeforeAppliedRank(t *testing.T) {

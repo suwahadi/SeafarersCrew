@@ -150,18 +150,15 @@ func (s *ContractService) Update(ctx context.Context, publicID string, in model.
 	return s.contracts.GetByID(ctx, cur.ID)
 }
 
-// Delete soft-deletes a Draft contract.
+// Delete removes a contract of any status together with its relief plans and contract Experience.
 func (s *ContractService) Delete(ctx context.Context, publicID string) error {
 	k, err := s.Get(ctx, publicID)
 	if err != nil {
 		return err
 	}
-	if k.Status != model.ContractDraft {
-		return apperr.Conflict("contract_not_draft", "Only a draft contract can be deleted.")
-	}
 	if err := s.contracts.SoftDelete(ctx, k.ID); err != nil {
-		if errors.Is(err, repository.ErrStateChanged) {
-			return apperr.Conflict("contract_not_draft", "Only a draft contract can be deleted.")
+		if errors.Is(err, repository.ErrNotFound) {
+			return apperr.NotFound("Contract")
 		}
 		return err
 	}

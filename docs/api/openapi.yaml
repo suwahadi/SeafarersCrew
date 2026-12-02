@@ -10058,8 +10058,11 @@ paths:
       tags:
       - Contracts
       operationId: deleteContract
-      summary: Delete a draft contract
-      description: Soft-deletes a contract. Only `draft` contracts can be deleted.
+      summary: Delete a contract
+      description: 'Soft-deletes a contract of any status in one transaction: its allowances go with it,
+        relief plans for it are deleted, relief plans that created it lose the link, and the Experience
+        recorded from it (Completed or Terminated) is removed. Deleting an Active contract also returns
+        the crew member from On Board to Available. Generated documents and email logs stay in their history.'
       parameters:
       - *id077
       responses:
@@ -10076,12 +10079,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '204':
           description: Deleted.
-        '409':
-          description: '`contract_not_draft`: only a draft contract can be deleted.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
       security: *id079
   /api/admin/v1/contracts/{contract}/activate:
     post:
@@ -11399,19 +11396,13 @@ paths:
       - Crew
       operationId: deleteCrew
       summary: Delete a crew member
-      description: Soft-deletes the crew member. Returns 409 `crew_on_board` when the crew member has
-        an active contract.
+      description: Soft-deletes the crew member together with all their contracts (any status, handled
+        as in DELETE /contracts/{contract}) and the open (planned or confirmed) relief plans that name
+        them as reliever, in one transaction.
       parameters: *id108
       responses:
         '204':
           description: Deleted.
-        '409':
-          description: 'Error code `crew_on_board`: the crew member has an active contract and cannot
-            be deleted.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
         '401': *id102
         '403': *id103
         '404': *id110

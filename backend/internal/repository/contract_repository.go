@@ -233,14 +233,45 @@ func contractWhere(f model.ContractFilter) *Where {
 	return w
 }
 
-// SoftDelete marks a draft contract deleted.
+// SoftDelete deletes a contract of any status with its relief plans and its contract Experience; deleting an Active contract puts the crew member back to Available.
 func (r *ContractRepository) SoftDelete(ctx context.Context, id uuid.UUID) error {
-	tag, err := r.pool.Exec(ctx, `UPDATE contracts SET deleted_at = now() WHERE id = $1 AND status = 'draft' AND deleted_at IS NULL`, id)
-	if err != nil {
-		return fmt.Errorf("delete contract: %w", err)
+	return InTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var status string
+		var crewID uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT status, crew_id FROM contracts WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, id).Scan(&status, &crewID)
+		if err != nil {
+			return fmt.Errorf("lock contract: %w", notFound(err))
+		}
+		if err := removeContracts(ctx, tx, []uuid.UUID{id}); err != nil {
+			return err
+		}
+		if status != model.ContractActive {
+			return nil
+		}
+		_, err = tx.Exec(ctx, `UPDATE crews SET crew_status_id = a.id, status_reason = ''
+			FROM crew_statuses a, crew_statuses cur
+			WHERE crews.id = $1 AND a.code = 'available' AND cur.id = crews.crew_status_id AND cur.code = 'on_board'`, crewID)
+		if err != nil {
+			return fmt.Errorf("release crew from deleted contract: %w", err)
+		}
+		return nil
+	})
+}
+
+func removeContracts(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrStateChanged
+	steps := []struct{ sql, what string }{
+		{`DELETE FROM relief_plans WHERE contract_id = ANY($1)`, "delete relief plans of contracts"},
+		{`UPDATE relief_plans SET new_contract_id = NULL WHERE new_contract_id = ANY($1)`, "detach relief plans from contracts"},
+		{`DELETE FROM experiences WHERE contract_id = ANY($1) AND source = 'contract'`, "delete contract experiences"},
+		{`UPDATE contracts SET deleted_at = now() WHERE id = ANY($1) AND deleted_at IS NULL`, "delete contracts"},
+	}
+	for _, s := range steps {
+		if _, err := tx.Exec(ctx, s.sql, ids); err != nil {
+			return fmt.Errorf("%s: %w", s.what, err)
+		}
 	}
 	return nil
 }

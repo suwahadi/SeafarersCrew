@@ -97,16 +97,32 @@ func (r *CrewRepository) GetByID(ctx context.Context, id uuid.UUID) (model.Crew,
 	return c, nil
 }
 
-// SoftDelete marks a crew member deleted.
+// SoftDelete deletes a crew member together with their contracts and the open relief plans naming them as reliever.
 func (r *CrewRepository) SoftDelete(ctx context.Context, id uuid.UUID) error {
-	tag, err := r.pool.Exec(ctx, `UPDATE crews SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`, id)
-	if err != nil {
-		return fmt.Errorf("delete crew: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return InTx(ctx, r.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE crews SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`, id)
+		if err != nil {
+			return fmt.Errorf("delete crew: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		rows, err := tx.Query(ctx, `SELECT id FROM contracts WHERE crew_id = $1 AND deleted_at IS NULL FOR UPDATE`, id)
+		if err != nil {
+			return fmt.Errorf("lock crew contracts: %w", err)
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return fmt.Errorf("scan crew contracts: %w", err)
+		}
+		if err := removeContracts(ctx, tx, ids); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM relief_plans WHERE reliever_crew_id = $1 AND status IN ('planned', 'confirmed')`, id); err != nil {
+			return fmt.Errorf("delete open relief plans of crew: %w", err)
+		}
+		return nil
+	})
 }
 
 // SetStatus moves a crew member to the status with code.
