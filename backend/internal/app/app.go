@@ -182,7 +182,6 @@ func storageConfig(settings *service.SettingsService) s3.ConfigSource {
 			return s
 		}
 		pathStyle, _ := v["use_path_style"].(bool)
-		minutes, _ := v["presign_minutes"].(int)
 		return s3.Config{
 			Provider:        str("provider"),
 			Endpoint:        str("endpoint"),
@@ -191,7 +190,6 @@ func storageConfig(settings *service.SettingsService) s3.ConfigSource {
 			AccessKeyID:     str("access_key_id"),
 			SecretAccessKey: str("secret_access_key"),
 			UsePathStyle:    pathStyle,
-			PresignMinutes:  minutes,
 		}, nil
 	}
 }

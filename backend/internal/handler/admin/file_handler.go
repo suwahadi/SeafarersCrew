@@ -24,11 +24,12 @@ import (
 type FileService interface {
 	MaxUploadBytes(ctx context.Context) (int64, error)
 	Upload(ctx context.Context, in service.UploadInput) (model.File, error)
-	URL(ctx context.Context, id uuid.UUID) (service.PresignedURL, error)
+	Open(ctx context.Context, id uuid.UUID) (service.FileContent, error)
+	Get(ctx context.Context, id uuid.UUID) (model.File, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 }
 
-// FileHandler serves uploads and presigned downloads.
+// FileHandler serves uploads and downloads that require a signed-in admin.
 type FileHandler struct {
 	files FileService
 }
@@ -60,18 +61,46 @@ func (h *FileHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	resource.JSON(w, http.StatusCreated, resource.NewFile(f))
 }
 
-// URL handles GET /files/{id}/url.
+// URL handles GET /files/{id}/url and returns the session-only address of the file content.
 func (h *FileHandler) URL(w http.ResponseWriter, r *http.Request) {
 	id, ok := fileID(w, r)
 	if !ok {
 		return
 	}
-	link, err := h.files.URL(r.Context(), id)
+	if _, err := h.files.Get(r.Context(), id); err != nil {
+		resource.Error(w, r, err)
+		return
+	}
+	resource.JSON(w, http.StatusOK, resource.FileLink{URL: FileContentPath(id)})
+}
+
+// FileContentPath is the admin API path that streams a file to a signed-in admin.
+func FileContentPath(id uuid.UUID) string {
+	return "/api/admin/v1/files/" + id.String() + "/content"
+}
+
+// Content handles GET /files/{id}/content.
+func (h *FileHandler) Content(w http.ResponseWriter, r *http.Request) {
+	id, ok := fileID(w, r)
+	if !ok {
+		return
+	}
+	f, err := h.files.Open(r.Context(), id)
 	if err != nil {
 		resource.Error(w, r, err)
 		return
 	}
-	resource.JSON(w, http.StatusOK, link)
+	defer func() { _ = f.Body.Close() }()
+	hdr := w.Header()
+	hdr.Set("Content-Type", f.MimeType)
+	hdr.Set("Content-Length", strconv.FormatInt(f.Size, 10))
+	hdr.Set("Content-Disposition", f.Disposition)
+	hdr.Set("Cache-Control", "private, no-store")
+	hdr.Set("X-Content-Type-Options", "nosniff")
+	hdr.Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
+	hdr.Set("Referrer-Policy", "no-referrer")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, f.Body)
 }
 
 // Delete handles DELETE /files/{id}.

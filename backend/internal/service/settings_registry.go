@@ -130,7 +130,6 @@ var SettingGroups = []SettingGroup{
 		{Key: "access_key_id", Kind: KindText, Default: "", Max: 128},
 		{Key: "secret_access_key", Kind: KindText, Secret: true, Default: ""},
 		{Key: "use_path_style", Kind: KindBool, Default: true},
-		{Key: "presign_minutes", Kind: KindInt, Default: 5, Min: 1, Max: 60},
 	}},
 	{Name: "uploads", Fields: []SettingField{
 		{Key: "max_file_size_mb", Kind: KindInt, Default: 10, Min: 1, Max: 100},

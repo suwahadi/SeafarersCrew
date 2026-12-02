@@ -3,12 +3,9 @@ package s3
 import (
 	"context"
 	"io"
-	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
@@ -23,7 +20,7 @@ func newFakeStorage(t *testing.T, bucket string) (*Storage, *Config) {
 	require.NoError(t, backend.CreateBucket(bucket))
 	srv := httptest.NewServer(gofakes3.New(backend).Server())
 	t.Cleanup(srv.Close)
-	cfg := &Config{Endpoint: srv.URL, Region: "us-east-1", Bucket: bucket, AccessKeyID: "key", SecretAccessKey: "secret", UsePathStyle: true, PresignMinutes: 5}
+	cfg := &Config{Endpoint: srv.URL, Region: "us-east-1", Bucket: bucket, AccessKeyID: "key", SecretAccessKey: "secret", UsePathStyle: true}
 	return New(func(context.Context) (Config, error) { return *cfg, nil }), cfg
 }
 
@@ -61,31 +58,26 @@ func TestGetReportsMissingObjectsAsNotFound(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNotFound)
 }
 
-func TestPresignGetIsShortLivedAndDownloadable(t *testing.T) {
+func TestOpenStreamsAnObjectWithItsSize(t *testing.T) {
 	st, _ := newFakeStorage(t, "seafarers")
 	ctx := context.Background()
-	require.NoError(t, st.Put(ctx, "k.pdf", []byte("%PDF-1.7"), "application/pdf"))
+	require.NoError(t, st.Put(ctx, "crews/2026/10/k.pdf", []byte("%PDF-1.7"), "application/pdf"))
 
-	raw, lifetime, err := st.PresignGet(ctx, "k.pdf", `passport "scan".pdf`, false)
+	body, info, err := st.Open(ctx, "crews/2026/10/k.pdf")
 	require.NoError(t, err)
-	assert.Equal(t, 5*time.Minute, lifetime)
-	u, err := url.Parse(raw)
+	defer func() { _ = body.Close() }()
+	data, err := io.ReadAll(body)
 	require.NoError(t, err)
-	assert.Equal(t, "300", u.Query().Get("X-Amz-Expires"))
-	assert.Contains(t, u.Query().Get("response-content-disposition"), "attachment")
-	assert.NotContains(t, u.Query().Get("response-content-disposition"), `"scan"`)
+	assert.Equal(t, "%PDF-1.7", string(data))
+	assert.Equal(t, int64(8), info.Size)
 
-	res, err := http.Get(raw)
-	require.NoError(t, err)
-	defer func() { _ = res.Body.Close() }()
-	body, _ := io.ReadAll(res.Body)
-	assert.Equal(t, http.StatusOK, res.StatusCode)
-	assert.Equal(t, "%PDF-1.7", string(body))
+	_, _, err = st.Open(ctx, "crews/2026/10/missing.pdf")
+	assert.ErrorIs(t, err, ErrNotFound)
+}
 
-	inline, _, err := st.PresignGet(ctx, "k.webp", "photo.webp", true)
-	require.NoError(t, err)
-	iu, _ := url.Parse(inline)
-	assert.Contains(t, iu.Query().Get("response-content-disposition"), "inline")
+func TestContentDispositionKeepsTheFilenameSafe(t *testing.T) {
+	assert.Equal(t, `attachment; filename="passport _scan_.pdf"`, ContentDisposition(`passport "scan".pdf`, false))
+	assert.Equal(t, `inline; filename=photo.webp`, ContentDisposition("photo.webp", true))
 }
 
 func TestTestChecksBucketAndWriteAccess(t *testing.T) {
@@ -110,7 +102,7 @@ func TestClientIsRebuiltWhenSettingsChange(t *testing.T) {
 	require.NoError(t, err)
 	assert.Same(t, first, again)
 
-	cfg.PresignMinutes = 10
+	cfg.Region = "ap-southeast-1"
 	changed, _, err := st.current(ctx)
 	require.NoError(t, err)
 	assert.NotSame(t, first, changed)

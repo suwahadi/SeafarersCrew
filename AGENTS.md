@@ -130,7 +130,7 @@ web/
 
 - Every admin route and admin API endpoint requires a valid session.
 - Uploaded files go through the shared upload pipeline only: size check, name check, extension whitelist, magic bytes, deep validation, transform, random rename, private S3 storage.
-- Files are served only through short-lived presigned URLs.
+- Stored files are streamed only through the admin API to a signed-in session (`GET /files/{id}/content`); never hand out object-store or presigned URLs, and never expose the object store to the internet.
 - Secrets never enter the repository, logs, or client bundles. Use `.env` for bootstrap values and encrypted Settings for integration keys.
 - Sanitize all rich text and builder HTML server-side before storing and rendering.
 

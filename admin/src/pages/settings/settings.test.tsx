@@ -31,11 +31,11 @@ describe('settings field rendering by kind', () => {
   })
 
   it('renders a number input with min and max for int', () => {
-    render({ key: 'presign_minutes', kind: 'int', secret: false, default: 5, min: 1, max: 60 }, '5')
-    const input = screen.getByLabelText(/presigned url lifetime/i)
+    render({ key: 'max_file_size_mb', kind: 'int', secret: false, default: 10, min: 1, max: 100 }, '10')
+    const input = screen.getByLabelText(/max file size/i)
     expect(input).toHaveAttribute('type', 'number')
     expect(input).toHaveAttribute('min', '1')
-    expect(input).toHaveAttribute('max', '60')
+    expect(input).toHaveAttribute('max', '100')
   })
 
   it('renders a select with the schema options', () => {

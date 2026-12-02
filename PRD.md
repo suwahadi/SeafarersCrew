@@ -139,7 +139,7 @@ One administrator signs in with email and password; every admin page, admin API 
 
 - Every route under `/api/admin/*` passes through the auth middleware; no admin data is served without a valid session.
 - The React admin SPA checks `/api/admin/me` on load and redirects to `/login` when it returns 401.
-- Stored files are never public. The API issues S3 presigned URLs valid for 5 minutes, only to authenticated sessions.
+- Stored files are never public. The admin API streams them only to authenticated sessions; the object store is never reachable from the internet.
 - Public API routes (`/api/public/*`) expose only published CMS content and accept only form submissions.
 
 ### Password recovery
@@ -335,7 +335,7 @@ Total sea service is computed per rank and in total from Experiences, merging ov
 - **Grouping:** by principal or company, with group counts.
 - **Sort:** ascending or descending on every column.
 - **Column chooser:** show or hide columns; the choice is remembered per browser.
-- **Export:** the current filtered result to CSV or Excel (.xlsx), generated in a background job for large sets and downloaded via presigned URL.
+- **Export:** the current filtered result to CSV or Excel (.xlsx), generated in a background job for large sets and downloaded through the session-only file endpoint.
 - **Import:** CSV upload using a downloadable template. The system validates every row first and shows a preview with errors per row; the admin then confirms. Valid rows are inserted in batches; a result report lists created, skipped and failed rows.
 
 The same datagrid component is reused for contracts, quotations, vessels, applicants and master data lists.
@@ -410,7 +410,7 @@ Shared rules for all CMS content:
 - **Pipeline:** New, Screening, Interview, Accepted, Rejected. The admin moves applicants between stages in a list or kanban view, with an internal note per stage change.
 - Applicants stay a separate archive and are not converted into crew records in v1.
 - Search and filter by vacancy, stage, rank, date.
-- Files open through presigned URLs only.
+- Files open only through the session-only file endpoint of the admin API.
 
 ### 7.10 Contact Inbox
 
@@ -505,7 +505,7 @@ All runtime configuration lives in the Settings panel, grouped in tabs; only inf
 | SEO | Default meta title pattern, default meta description, default OG image, Google Search Console verification code, robots indexing on/off |
 | Email (Brevo) | API key (secret), sender name, sender email, admin notification address(es), reply-to address |
 | Email Templates | Templates for: Send Contract, Send Quotation, Send CV, Applicant Confirmation, Admin New Application, Admin New Contact Message. Each has subject and HTML body with variable tags and a preview |
-| Object Storage | Provider (AWS S3 or S3-compatible such as MinIO), endpoint, region, bucket, access key, secret key (secret), path-style toggle, presigned URL lifetime (default 5 min) |
+| Object Storage | Provider (AWS S3 or S3-compatible such as MinIO), endpoint, region, bucket, access key, secret key (secret), path-style toggle |
 | Uploads | Max file size per upload (default 10 MB), max files per applicant submission (default 10), WebP quality (default 80), max image dimension (default 2,000 px), PDF compression preset (default ebook, 150 dpi) |
 | Security | Cloudflare Turnstile site key and secret key (secret), session idle timeout (default 8 h, read-only display), recovery codes (regenerate) |
 | Backup | Enable daily backup, run time (default 02:00 WIB), retention days (default 30), backup bucket/prefix, last backup status, Run Backup Now |
@@ -553,7 +553,7 @@ Heavy steps (6) run in a bounded worker pool so many uploads cannot exhaust CPU;
 ### 10.4 Access
 
 - Buckets are private; no file has a public URL, except published CMS images, which are served through the Next.js image route or a CDN path from a separate public prefix.
-- Crew, applicant and generated documents are served only via presigned GET URLs (5 minutes) after the session check.
+- Crew, applicant and generated documents are streamed only by the admin API after the session check; a copied link does not work without a signed-in session.
 - Downloads use `Content-Disposition: attachment` for documents and `X-Content-Type-Options: nosniff` everywhere.
 
 ## 11. Business Rules
@@ -727,7 +727,7 @@ The Go API exposes two JSON namespaces: `/api/admin/v1` (session required) and `
 | Quotations | CRUD /quotations; PATCH /quotations/{id}/status |
 | Email | POST /emails/send; GET /email-logs |
 | Import/Export | GET /crews/import-template; POST /crews/import/validate; POST /crews/import/commit; POST /crews/export |
-| Files | POST /files (multipart); GET /files/{id}/url (presigned); DELETE /files/{id} |
+| Files | POST /files (multipart); GET /files/{id}/url (session-only link); GET /files/{id}/content (stream, session required); DELETE /files/{id} |
 | CMS | CRUD /pages, /news, /hero-slides, /gallery, /testimonials, /client-logos, /stats, /menus, /languages; PATCH reorder on each |
 | Career | CRUD /vacancies; GET /applicants; GET /applicants/{id}; PATCH /applicants/{id}/stage |
 | Contact | GET /contact-messages; PATCH /contact-messages/{id} |
@@ -1026,7 +1026,7 @@ The largest risk is the free Google Translate widget, which Google no longer off
 | R2 | Translation widget and third-party scripts lower PageSpeed score | Score below 85 | Load the widget only after a non-English language is chosen; Turnstile only on form pages; video embeds as click-to-load facades |
 | R3 | Large PDF or DOCX conversions overload the server | Slow API | Bounded worker pools, queue in Redis, per-file size limit, Gotenberg timeouts |
 | R4 | Single admin account is lost or compromised | Lockout or data exposure | CLI reset and recovery codes; Argon2id; session revocation; rate limits; 2FA on the roadmap |
-| R5 | Personal data breach (passports, bank data) | Legal exposure under UU PDP | Private buckets, presigned URLs, encryption in transit, masked logs, backups in private bucket, least-privilege S3 keys |
+| R5 | Personal data breach (passports, bank data) | Legal exposure under UU PDP | Private buckets, files streamed only to signed-in sessions, encryption in transit, masked logs, backups in private bucket, least-privilege S3 keys |
 | R6 | Spam or abuse of public forms | Inbox flooding, storage use | Turnstile, honeypot, per-IP rate limits, file count and size limits, 30-day duplicate guard |
 | R7 | Brevo outage or quota exhaustion | Emails not delivered | Retries with backoff, email log with Failed status and Resend action |
 | R8 | Data quality in initial CSV import | Wrong crew records | Validate-then-commit import with per-row error report |

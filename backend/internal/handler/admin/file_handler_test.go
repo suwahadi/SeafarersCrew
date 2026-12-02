@@ -3,12 +3,12 @@ package admin
 import (
 	"bytes"
 	"context"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -35,8 +35,21 @@ func (s *stubFiles) Upload(_ context.Context, in service.UploadInput) (model.Fil
 	return model.File{ID: uuid.New(), StorageKey: "crews/2026/10/abcdefghijkl.webp", OriginalName: in.Filename, MimeType: "image/webp", Status: model.FileReady}, nil
 }
 
-func (s *stubFiles) URL(context.Context, uuid.UUID) (service.PresignedURL, error) {
-	return service.PresignedURL{URL: "https://s3.test/x", ExpiresAt: time.Now()}, nil
+func (s *stubFiles) Get(_ context.Context, id uuid.UUID) (model.File, error) {
+	if id == uuid.Nil {
+		return model.File{}, apperr.NotFound("File")
+	}
+	return model.File{ID: id, MimeType: "image/webp"}, nil
+}
+
+func (s *stubFiles) Open(_ context.Context, id uuid.UUID) (service.FileContent, error) {
+	if id == uuid.Nil {
+		return service.FileContent{}, apperr.NotFound("File")
+	}
+	return service.FileContent{
+		Body: io.NopCloser(strings.NewReader("RIFF-passport")), Size: 13, MimeType: "image/webp",
+		Disposition: `inline; filename="passport.webp"`,
+	}, nil
 }
 
 func (s *stubFiles) Delete(_ context.Context, id uuid.UUID) error {
@@ -118,10 +131,15 @@ func TestFileURLAndDelete(t *testing.T) {
 	r.Get("/files/{id}/url", h.URL)
 	r.Delete("/files/{id}", h.Delete)
 
+	id := uuid.New()
 	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/files/"+uuid.NewString()+"/url", nil))
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/files/"+id.String()+"/url", nil))
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), "https://s3.test/x")
+	assert.JSONEq(t, `{"data":{"url":"/api/admin/v1/files/`+id.String()+`/content"}}`, rec.Body.String(), "the link points at the session-only API, never at the object store")
+
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/files/"+uuid.Nil.String()+"/url", nil))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
 
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/files/not-a-uuid/url", nil))
@@ -134,4 +152,24 @@ func TestFileURLAndDelete(t *testing.T) {
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/files/"+uuid.NewString(), nil))
 	assert.Equal(t, http.StatusNoContent, rec.Code)
+}
+
+func TestFileContentStreamsTheFileWithPrivateHeaders(t *testing.T) {
+	r := chi.NewRouter()
+	r.Get("/files/{id}/content", NewFileHandler(&stubFiles{}).Content)
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/files/"+uuid.NewString()+"/content", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "RIFF-passport", rec.Body.String())
+	assert.Equal(t, "image/webp", rec.Header().Get("Content-Type"))
+	assert.Equal(t, "13", rec.Header().Get("Content-Length"))
+	assert.Equal(t, `inline; filename="passport.webp"`, rec.Header().Get("Content-Disposition"))
+	assert.Equal(t, "private, no-store", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "sandbox")
+
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/files/"+uuid.Nil.String()+"/content", nil))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
 }

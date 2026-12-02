@@ -26,7 +26,6 @@ const fieldLabels: Record<string, string> = {
   brevo_api_key: 'Brevo API key',
   admin_notification_emails: 'Admin notification addresses',
   reply_to: 'Reply-to address',
-  presign_minutes: 'Presigned URL lifetime (minutes)',
   max_file_size_mb: 'Max file size (MB)',
   max_applicant_files: 'Max files per applicant submission',
   webp_quality: 'WebP quality',

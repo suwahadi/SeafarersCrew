@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"net/http"
 	"path"
 	"regexp"
@@ -26,6 +27,7 @@ import (
 	"github.com/suwahadi/seafarerscrew/backend/internal/platform/gotenberg"
 	"github.com/suwahadi/seafarerscrew/backend/internal/platform/imaging"
 	"github.com/suwahadi/seafarerscrew/backend/internal/platform/pdf"
+	"github.com/suwahadi/seafarerscrew/backend/internal/platform/s3"
 	"github.com/suwahadi/seafarerscrew/backend/internal/repository"
 	"github.com/suwahadi/seafarerscrew/backend/internal/support/filecheck"
 )
@@ -81,8 +83,12 @@ func (m *memStorage) Delete(_ context.Context, keys ...string) error {
 	return nil
 }
 
-func (m *memStorage) PresignGet(_ context.Context, key, filename string, inline bool) (string, time.Duration, error) {
-	return fmt.Sprintf("https://s3.test/%s?filename=%s&inline=%t", key, filename, inline), 5 * time.Minute, nil
+func (m *memStorage) Open(_ context.Context, key string) (io.ReadCloser, s3.ObjectInfo, error) {
+	data, ok := m.objects[key]
+	if !ok {
+		return nil, s3.ObjectInfo{}, s3.ErrNotFound
+	}
+	return io.NopCloser(bytes.NewReader(data)), s3.ObjectInfo{Size: int64(len(data)), ContentType: m.types[key]}, nil
 }
 
 type fakeImages struct{ calls []imaging.Options }
@@ -340,17 +346,21 @@ func TestUploadOfficeConversionUnavailable(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, e.Status)
 }
 
-func TestURLDeleteAndAttach(t *testing.T) {
+func TestOpenDeleteAndAttach(t *testing.T) {
 	f := newFileFixture(t)
 	ctx := context.Background()
 	got, err := f.svc.Upload(ctx, UploadInput{Context: filecheck.ContextCrewCV, Filename: "John CV.docx", Data: testDOCX(t, false)})
 	require.NoError(t, err)
 
-	link, err := f.svc.URL(ctx, got.ID)
+	content, err := f.svc.Open(ctx, got.ID)
 	require.NoError(t, err)
-	assert.Contains(t, link.URL, "filename=John CV.pdf")
-	assert.Contains(t, link.URL, "inline=false")
-	assert.Equal(t, time.Date(2026, 10, 20, 9, 5, 0, 0, time.UTC), link.ExpiresAt)
+	body, err := io.ReadAll(content.Body)
+	require.NoError(t, err)
+	require.NoError(t, content.Body.Close())
+	assert.Equal(t, f.storage.objects[got.StorageKey], body)
+	assert.Equal(t, int64(len(body)), content.Size)
+	assert.Equal(t, "application/pdf", content.MimeType)
+	assert.Equal(t, `attachment; filename="John CV.pdf"`, content.Disposition)
 
 	owner := uuid.New()
 	require.NoError(t, f.svc.Attach(ctx, got.ID, "crews", owner))
@@ -358,19 +368,29 @@ func TestURLDeleteAndAttach(t *testing.T) {
 
 	require.NoError(t, f.svc.Delete(ctx, got.ID))
 	assert.Empty(t, f.storage.objects)
-	_, err = f.svc.URL(ctx, got.ID)
+	_, err = f.svc.Open(ctx, got.ID)
 	requireFileErr(t, err, "not_found")
 	requireFileErr(t, f.svc.Attach(ctx, uuid.New(), "crews", owner), "not_found")
 }
 
-func TestImageURLIsInline(t *testing.T) {
+func TestImagesOpenInlineInTheBrowser(t *testing.T) {
 	f := newFileFixture(t)
 	got, err := f.svc.Upload(context.Background(), UploadInput{Context: filecheck.ContextPhoto, Filename: "me.png", Data: testPNG(t)})
 	require.NoError(t, err)
-	link, err := f.svc.URL(context.Background(), got.ID)
+	content, err := f.svc.Open(context.Background(), got.ID)
 	require.NoError(t, err)
-	assert.Contains(t, link.URL, "inline=true")
-	assert.Contains(t, link.URL, "filename=me.webp")
+	defer func() { _ = content.Body.Close() }()
+	assert.Equal(t, "inline; filename=me.webp", content.Disposition)
+	assert.Equal(t, "image/webp", content.MimeType)
+}
+
+func TestOpenReportsAMissingObjectAsNotFound(t *testing.T) {
+	f := newFileFixture(t)
+	got, err := f.svc.Upload(context.Background(), UploadInput{Context: filecheck.ContextPhoto, Filename: "me.png", Data: testPNG(t)})
+	require.NoError(t, err)
+	f.storage.objects = map[string][]byte{}
+	_, err = f.svc.Open(context.Background(), got.ID)
+	requireFileErr(t, err, "not_found")
 }
 
 func testXLSX(t *testing.T) []byte {

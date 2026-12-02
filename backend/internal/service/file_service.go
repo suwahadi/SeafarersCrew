@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"path"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 	"github.com/suwahadi/seafarerscrew/backend/internal/platform/gotenberg"
 	"github.com/suwahadi/seafarerscrew/backend/internal/platform/imaging"
 	"github.com/suwahadi/seafarerscrew/backend/internal/platform/pdf"
+	"github.com/suwahadi/seafarerscrew/backend/internal/platform/s3"
 	"github.com/suwahadi/seafarerscrew/backend/internal/repository"
 	"github.com/suwahadi/seafarerscrew/backend/internal/support/apperr"
 	"github.com/suwahadi/seafarerscrew/backend/internal/support/filecheck"
@@ -37,7 +39,7 @@ type FileStore interface {
 type ObjectStorage interface {
 	Put(ctx context.Context, key string, data []byte, contentType string) error
 	Delete(ctx context.Context, keys ...string) error
-	PresignGet(ctx context.Context, key, filename string, inline bool) (string, time.Duration, error)
+	Open(ctx context.Context, key string) (io.ReadCloser, s3.ObjectInfo, error)
 }
 
 // ImageConverter converts images to WebP.
@@ -315,24 +317,31 @@ func (s *FileService) cleanup(ctx context.Context, keys []string) {
 	}
 }
 
-// PresignedURL is a short-lived download link.
-type PresignedURL struct {
-	URL       string    `json:"url"`
-	ExpiresAt time.Time `json:"expires_at"`
+// FileContent is an open stored file ready to stream to a signed-in admin.
+type FileContent struct {
+	Body        io.ReadCloser
+	Size        int64
+	MimeType    string
+	Disposition string
 }
 
-// URL returns a presigned download link for a file.
-func (s *FileService) URL(ctx context.Context, id uuid.UUID) (PresignedURL, error) {
+// Open streams a stored file; images open in the browser and everything else downloads.
+func (s *FileService) Open(ctx context.Context, id uuid.UUID) (FileContent, error) {
 	f, err := s.get(ctx, id)
 	if err != nil {
-		return PresignedURL{}, err
+		return FileContent{}, err
 	}
-	inline := f.MimeType == "image/webp"
-	u, lifetime, err := s.storage.PresignGet(ctx, f.StorageKey, DownloadName(f), inline)
+	body, info, err := s.storage.Open(ctx, f.StorageKey)
+	if errors.Is(err, s3.ErrNotFound) {
+		return FileContent{}, apperr.NotFound("File")
+	}
 	if err != nil {
-		return PresignedURL{}, err
+		return FileContent{}, err
 	}
-	return PresignedURL{URL: u, ExpiresAt: s.now().UTC().Add(lifetime)}, nil
+	return FileContent{
+		Body: body, Size: info.Size, MimeType: f.MimeType,
+		Disposition: s3.ContentDisposition(DownloadName(f), f.MimeType == "image/webp"),
+	}, nil
 }
 
 // Get returns a stored file.

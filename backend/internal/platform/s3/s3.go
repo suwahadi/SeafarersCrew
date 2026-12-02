@@ -35,13 +35,12 @@ type Config struct {
 	AccessKeyID     string
 	SecretAccessKey string
 	UsePathStyle    bool
-	PresignMinutes  int
 }
 
 // ConfigSource loads the current storage configuration.
 type ConfigSource func(ctx context.Context) (Config, error)
 
-// Storage puts, deletes and presigns objects, rebuilding the client when Settings change.
+// Storage puts, reads and deletes objects, rebuilding the client when Settings change.
 type Storage struct {
 	source ConfigSource
 	mu     sync.Mutex
@@ -195,27 +194,34 @@ func (s *Storage) Stat(ctx context.Context, key string) (ObjectInfo, error) {
 	return ObjectInfo{Size: info.Size, ContentType: info.ContentType}, nil
 }
 
-// PresignGet returns a short-lived download URL and its lifetime.
-func (s *Storage) PresignGet(ctx context.Context, key, filename string, inline bool) (string, time.Duration, error) {
+// Open streams an object; the caller closes the reader.
+func (s *Storage) Open(ctx context.Context, key string) (io.ReadCloser, ObjectInfo, error) {
 	client, cfg, err := s.current(ctx)
 	if err != nil {
-		return "", 0, err
+		return nil, ObjectInfo{}, err
 	}
-	lifetime := time.Duration(cfg.PresignMinutes) * time.Minute
-	if lifetime <= 0 {
-		lifetime = 5 * time.Minute
+	obj, err := client.GetObject(ctx, cfg.Bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, ObjectInfo{}, fmt.Errorf("open object %s: %w", key, err)
 	}
+	info, err := obj.Stat()
+	if err != nil {
+		_ = obj.Close()
+		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+			return nil, ObjectInfo{}, fmt.Errorf("open object %s: %w", key, ErrNotFound)
+		}
+		return nil, ObjectInfo{}, fmt.Errorf("stat object %s: %w", key, err)
+	}
+	return obj, ObjectInfo{Size: info.Size, ContentType: info.ContentType}, nil
+}
+
+// ContentDisposition builds an inline or attachment header value with a safe filename.
+func ContentDisposition(filename string, inline bool) string {
 	disposition := "attachment"
 	if inline {
 		disposition = "inline"
 	}
-	params := url.Values{}
-	params.Set("response-content-disposition", mime.FormatMediaType(disposition, map[string]string{"filename": safeFilename(filename)}))
-	u, err := client.PresignedGetObject(ctx, cfg.Bucket, key, lifetime, params)
-	if err != nil {
-		return "", 0, fmt.Errorf("presign object %s: %w", key, err)
-	}
-	return u.String(), lifetime, nil
+	return mime.FormatMediaType(disposition, map[string]string{"filename": safeFilename(filename)})
 }
 
 // Test verifies the bucket exists and that an object can be written and deleted.

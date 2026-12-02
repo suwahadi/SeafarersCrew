@@ -89,6 +89,7 @@ func Admin(r chi.Router, d AdminDeps) {
 			Documents(r, d.Documents)
 			r.Post("/files", d.Files.Upload)
 			r.Get("/files/{id}/url", d.Files.URL)
+			r.Get("/files/{id}/content", d.Files.Content)
 			r.Delete("/files/{id}", d.Files.Delete)
 			Email(r, d.Email)
 

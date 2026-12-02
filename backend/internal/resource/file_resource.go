@@ -44,3 +44,8 @@ func NewFile(f model.File) File {
 		CreatedAt:    f.CreatedAt,
 	}
 }
+
+// FileLink is the address of a file that only a signed-in admin can open.
+type FileLink struct {
+	URL string `json:"url"`
+}

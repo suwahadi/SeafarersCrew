@@ -28,16 +28,16 @@ info:
     \ two fraction digits (never a floating-point number). Amounts are stored and shown in the currency\
     \ of the record; there is no currency conversion.\n- **JSON bodies** must be sent with `Content-Type:\
     \ application/json` on endpoints that require it; uploads use `multipart/form-data`.\n- **Files**\
-    \ are never served directly: the API returns short-lived presigned URLs.\n- **Request tracing:** every\
-    \ response includes `X-Request-ID`; quote it when reporting a problem.\n\n## Rate limits\n\n| Area\
-    \ | Limit |\n| --- | --- |\n| Admin API | 1200 requests per minute per client IP |\n| Public API |\
-    \ 600 requests per minute per client IP |\n\nExceeding a limit returns `429 too_many_attempts` with\
-    \ a `Retry-After` header (seconds).\nLogin, recovery and the public forms have stricter limits, described\
-    \ on each operation.\n\n## Security notes for integrators\n\n- This document contains no credentials.\
-    \ Obtain secrets through the secure hand-over channel agreed with the operator and rotate them after\
-    \ hand-over.\n- Personal data (passport, bank details, full addresses) is never written to logs. Do\
-    \ the same in your own integrations.\n- Admin endpoints must not be exposed to the public internet\
-    \ without the platform's reverse proxy, TLS and CORS configuration.\n"
+    \ are never served from the object store: `GET /files/{id}/content` streams them only to a signed-in\
+    \ admin session.\n- **Request tracing:** every response includes `X-Request-ID`; quote it when reporting\
+    \ a problem.\n\n## Rate limits\n\n| Area | Limit |\n| --- | --- |\n| Admin API | 1200 requests per\
+    \ minute per client IP |\n| Public API | 600 requests per minute per client IP |\n\nExceeding a limit\
+    \ returns `429 too_many_attempts` with a `Retry-After` header (seconds).\nLogin, recovery and the\
+    \ public forms have stricter limits, described on each operation.\n\n## Security notes for integrators\n\
+    \n- This document contains no credentials. Obtain secrets through the secure hand-over channel agreed\
+    \ with the operator and rotate them after hand-over.\n- Personal data (passport, bank details, full\
+    \ addresses) is never written to logs. Do the same in your own integrations.\n- Admin endpoints must\
+    \ not be exposed to the public internet without the platform's reverse proxy, TLS and CORS configuration.\n"
   contact:
     name: Platform operator
 servers:
@@ -940,7 +940,6 @@ components:
       - access_key_id
       - secret_access_key
       - use_path_style
-      - presign_minutes
       properties:
         provider:
           type: string
@@ -969,11 +968,6 @@ components:
         use_path_style:
           type: boolean
           default: true
-        presign_minutes:
-          type: integer
-          minimum: 1
-          maximum: 60
-          default: 5
     SettingsStorageUpdate:
       type: object
       description: Any subset of the `storage` keys; unknown keys are rejected with 422.
@@ -1009,11 +1003,6 @@ components:
         use_path_style:
           type: boolean
           default: true
-        presign_minutes:
-          type: integer
-          minimum: 1
-          maximum: 60
-          default: 5
       additionalProperties: false
     SettingsUploads:
       type: object
@@ -2140,16 +2129,11 @@ components:
       type: object
       required:
       - url
-      - expires_at
       properties:
         url:
           type: string
-          format: uri
-          description: Presigned download link.
-        expires_at:
-          type: string
-          format: date-time
-          description: UTC, RFC 3339.
+          description: Same-origin API path that streams the file to a signed-in admin.
+          example: /api/admin/v1/files/0192f0a1-7c3e-7d55-9a11-2b3c4d5e6f70/content
     DashboardCountByKey:
       type: object
       required:
@@ -4552,10 +4536,10 @@ components:
           format: uuid
         url:
           type: string
-          description: Short-lived presigned URL of the original image.
+          description: Public media URL of the original image (CMS images are public website content).
         thumb_url:
           type: string
-          description: Presigned URL of the smallest variant (the original when there are no variants).
+          description: Public media URL of the smallest variant (the original when there are no variants).
         mime_type:
           type: string
           example: image/webp
@@ -6024,8 +6008,8 @@ components:
       - size
       - mime_type
       - created_at
-      description: Uploaded applicant file. The admin file download endpoints (documented elsewhere) serve
-        it through a presigned URL.
+      description: Uploaded applicant file. The admin file download endpoints (documented elsewhere) stream
+        it to signed-in admins only.
     ApplicantAdminName:
       type: object
       properties:
@@ -8071,7 +8055,7 @@ paths:
         in: path
         required: true
         description: Applicant public ID. A malformed or unknown ID returns 404.
-        schema: &id138
+        schema: &id140
           type: string
           pattern: ^[2-9A-HJKMNP-Z]{9}$
           description: 9-character public ID (uppercase letters and digits, without 0, O, 1, I, L).
@@ -13984,14 +13968,14 @@ paths:
             is `too_many_attempts` and `Retry-After` is set.
   /api/admin/v1/files/{id}/url:
     get:
-      tags:
+      tags: &id125
       - Files
       operationId: getFileUrl
-      summary: Get a presigned download link
-      description: The link lives for Settings > storage > `presign_minutes` (default 5, 1-60). WebP images
-        are served inline; every other type as an attachment named after the original file with the stored
-        extension (for example `cv.docx` downloads as `cv.pdf`).
-      parameters:
+      summary: Get the session-only link of a file
+      description: 'Returns the same-origin API path that streams the file (`/api/admin/v1/files/{id}/content`).
+        The link works only with a signed-in admin session; opened anywhere else it answers 401. Errors:
+        404 not_found.'
+      parameters: &id126
       - name: id
         in: path
         required: true
@@ -14012,11 +13996,13 @@ paths:
                 - data
                 properties:
                   data:
-                    $ref: '#/components/schemas/FileUrl'
-              example:
-                data:
-                  url: https://storage.example.com/bucket/crew_document/2026/10/abcd1234efgh.pdf?X-Amz-Signature=example
-                  expires_at: '2026-10-25T08:17:00Z'
+                    type: object
+                    required:
+                    - url
+                    properties:
+                      url:
+                        type: string
+                        example: /api/admin/v1/files/0192f0a1-7c3e-7d55-9a11-2b3c4d5e6f70/content
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -14028,6 +14014,39 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
           description: Admin API rate limit exceeded (1200 requests per minute per client IP); `error.code`
             is `too_many_attempts` and `Retry-After` is set.
+  /api/admin/v1/files/{id}/content:
+    get:
+      tags: *id125
+      operationId: getFileContent
+      summary: Download or view a file (signed-in admins only)
+      description: 'Streams the stored file through the API. WebP images open inline; every other file
+        downloads as an attachment named after the original upload. Responses carry `Cache-Control: private,
+        no-store`, `X-Content-Type-Options: nosniff` and a sandboxing Content-Security-Policy. The object
+        store itself is never reachable from outside. Errors: 401 unauthenticated, 404 not_found.'
+      security:
+      - sessionCookie: []
+      parameters: *id126
+      responses:
+        '200':
+          description: The file bytes.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              description: inline for images, attachment otherwise.
+            Cache-Control:
+              schema:
+                type: string
+                example: private, no-store
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/admin/v1/gallery:
     get:
       tags:
@@ -14092,7 +14111,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CmsGalleryImageRequest'
-            example: &id125
+            example: &id127
               image_file_id: 5b0f2f7a-1d3c-4e8b-a6c2-9d4e7f1a2b3c
               caption: Crew training day
               alt_text: Crew attending a safety drill
@@ -14242,7 +14261,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CmsGalleryImageRequest'
-            example: *id125
+            example: *id127
       security: *id064
       responses:
         '200':
@@ -14397,7 +14416,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CmsHeroSlideRequest'
-            example: &id126
+            example: &id128
               image_file_id: 5b0f2f7a-1d3c-4e8b-a6c2-9d4e7f1a2b3c
               heading: Crew for every voyage
               subheading: Trusted manning since 2010
@@ -14502,7 +14521,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CmsHeroSlideRequest'
-            example: *id126
+            example: *id128
       security: *id064
       responses:
         '200':
@@ -14660,7 +14679,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CmsLanguageRequest'
-            example: &id127
+            example: &id129
               name: Bahasa Indonesia
               code: id
               flag_code: id
@@ -14764,7 +14783,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CmsLanguageRequest'
-            example: *id127
+            example: *id129
       security: *id064
       responses:
         '200':
@@ -15132,7 +15151,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CmsNewsRequest'
-            example: &id128
+            example: &id130
               title: New vessel joins the fleet
               slug: new-vessel-joins-the-fleet
               excerpt: A bulk carrier joins our managed fleet.
@@ -15213,7 +15232,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CmsNewsRequest'
-            example: *id128
+            example: *id130
       security: *id064
       responses:
         '200':
@@ -15360,7 +15379,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CmsPageRequest'
-            example: &id129
+            example: &id131
               title: Crew Welfare
               slug: crew-welfare
               seo_title: Crew welfare at sea
@@ -15495,7 +15514,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CmsPageRequest'
-            example: *id129
+            example: *id131
       security: *id064
       responses:
         '200':
@@ -16326,7 +16345,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/QuotationRequest'
-            example: &id132
+            example: &id134
               client_company_id: c41d8a07-3e6b-4b92-9f15-2a8d7e6c5b30
               vessel_id: 0a2f6c1e-2b7d-4e58-8d1f-5a7c3b9e4d10
               currency_code: USD
@@ -16371,7 +16390,7 @@ paths:
                   data:
                     $ref: '#/components/schemas/Quotation'
               example:
-                data: &id130
+                data: &id132
                   id: T9C5R2HJ8
                   client_company_id: c41d8a07-3e6b-4b92-9f15-2a8d7e6c5b30
                   client_name: Oceanic Shipping Ltd
@@ -16388,7 +16407,7 @@ paths:
                   grand_total: '10767.00'
                   terms: Payment within 30 days.
                   status: draft
-                  lines: &id133
+                  lines: &id135
                   - id: a1c3e5f7-2b4d-4968-8a0c-1e3f5d7b9c20
                     line_type: daily_rate
                     rank_id: 7c9e1b44-6d2a-4f0b-a1c3-8e5d2f7b9a60
@@ -16417,7 +16436,7 @@ paths:
       operationId: getQuotation
       summary: Get a quotation
       parameters:
-      - &id131
+      - &id133
         name: id
         in: path
         required: true
@@ -16444,7 +16463,7 @@ paths:
                   data:
                     $ref: '#/components/schemas/Quotation'
               example:
-                data: *id130
+                data: *id132
       security: *id076
     put:
       tags:
@@ -16462,14 +16481,14 @@ paths:
         keys. 422 `client_company_id` when the client is missing, inactive or not a principal; 422 `vessel_id`,
         `currency_code` for unknown or inactive references.'
       parameters:
-      - *id131
+      - *id133
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/QuotationRequest'
-            example: *id132
+            example: *id134
       responses:
         '401':
           $ref: '#/components/responses/Unauthenticated'
@@ -16498,7 +16517,7 @@ paths:
                   data:
                     $ref: '#/components/schemas/Quotation'
               example:
-                data: *id130
+                data: *id132
         '409':
           description: '`quotation_locked`: only draft quotations can be edited.'
           content:
@@ -16513,7 +16532,7 @@ paths:
       summary: Delete a quotation
       description: Soft-deletes a quotation of any status (the service applies no status check).
       parameters:
-      - *id131
+      - *id133
       responses:
         '401':
           $ref: '#/components/responses/Unauthenticated'
@@ -16540,7 +16559,7 @@ paths:
         returns 409 `invalid_transition`; the body is not enum-validated. Quotations still `draft` or
         `sent` past `valid_until` are also set to `expired` automatically by a scheduled job.'
       parameters:
-      - *id131
+      - *id133
       requestBody:
         required: true
         content:
@@ -16592,7 +16611,7 @@ paths:
                   grand_total: '10767.00'
                   terms: Payment within 30 days.
                   status: sent
-                  lines: *id133
+                  lines: *id135
                   created_at: '2026-10-25T09:00:00Z'
                   updated_at: '2026-10-25T09:00:00Z'
         '409':
@@ -17178,7 +17197,7 @@ paths:
                   data:
                     $ref: '#/components/schemas/ReliefPlanResult'
               example:
-                data: &id135
+                data: &id137
                   id: 5d1c1d0e-8f56-4c1e-9c43-0d7a6f2b8a11
                   contract_id: K7M4P2XQ9
                   contract_status: active
@@ -17271,7 +17290,7 @@ paths:
       summary: Get a relief plan
       description: 404 also for an id that is not a UUID.
       parameters:
-      - &id134
+      - &id136
         name: id
         in: path
         required: true
@@ -17321,7 +17340,7 @@ paths:
         \ of the reliever for the contract's rank are checked at the start and end of the window; problems\
         \ are returned as non-blocking `warnings` (`missing`, `expired_on_relief_date`, `expires_before_contract_end`)."
       parameters:
-      - *id134
+      - *id136
       requestBody:
         required: true
         content:
@@ -17363,7 +17382,7 @@ paths:
                   data:
                     $ref: '#/components/schemas/ReliefPlanResult'
               example:
-                data: *id135
+                data: *id137
         '409':
           description: '`relief_plan_closed` (plan completed or cancelled), `contract_not_active`, `reliever_not_available`
             or `reliever_overlap`.'
@@ -17379,7 +17398,7 @@ paths:
       summary: Delete a relief plan
       description: Planned, confirmed and cancelled plans can be deleted; completed plans cannot.
       parameters:
-      - *id134
+      - *id136
       responses:
         '401':
           $ref: '#/components/responses/Unauthenticated'
@@ -17419,7 +17438,7 @@ paths:
         relieved contract is not closed and the new contract is not activated; both stay manual (complete
         the old one and activate the new one with the contract endpoints).'
       parameters:
-      - *id134
+      - *id136
       responses:
         '401':
           $ref: '#/components/responses/Unauthenticated'
@@ -17832,7 +17851,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CmsStatsItemRequest'
-            example: &id136
+            example: &id138
               number: 1200
               suffix: +
               label: Seafarers deployed
@@ -17935,7 +17954,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CmsStatsItemRequest'
-            example: *id136
+            example: *id138
       security: *id064
       responses:
         '200':
@@ -18039,7 +18058,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CmsTestimonialRequest'
-            example: &id137
+            example: &id139
               name: Rina Wulandari
               position: Chief Cook, MV Example Star
               quote: Professional and always on time.
@@ -18143,7 +18162,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CmsTestimonialRequest'
-            example: *id137
+            example: *id139
       security: *id064
       responses:
         '200':
@@ -18272,7 +18291,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/VacancyRequest'
-            example: &id140
+            example: &id142
               title: Second Engineer - Bulk Carrier
               vessel_type_id: 8e1f3a52-7b64-4c09-9d2e-1f5a6b7c8d90
               location: Singapore
@@ -18320,12 +18339,12 @@ paths:
       operationId: getVacancy
       summary: Get a vacancy
       parameters:
-      - &id139
+      - &id141
         name: vacancy
         in: path
         required: true
         description: Vacancy public ID. A malformed or unknown ID returns 404.
-        schema: *id138
+        schema: *id140
       security: *id062
       responses:
         '200':
@@ -18355,14 +18374,14 @@ paths:
         sitemap and queues a website revalidation. Nothing is invalidated while the vacancy is and stays
         a draft.'
       parameters:
-      - *id139
+      - *id141
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/VacancyRequest'
-            example: *id140
+            example: *id142
       security: *id064
       responses:
         '200':
@@ -18396,7 +18415,7 @@ paths:
       description: Soft delete. Public cache is invalidated only when the vacancy was not a draft (tags
         vacancies, home, sitemap).
       parameters:
-      - *id139
+      - *id141
       security: *id064
       responses:
         '204': *id070
@@ -18416,7 +18435,7 @@ paths:
         rule as update. Effect on the public site: invalidates cache tags vacancies, home and sitemap
         and queues a website revalidation. Nothing is invalidated while the vacancy is and stays a draft.'
       parameters:
-      - *id139
+      - *id141
       requestBody:
         required: true
         content:
@@ -19322,7 +19341,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '429': &id141
+        '429': &id143
           $ref: '#/components/responses/TooManyRequests'
         '503':
           description: 'Turnstile unavailable. Codes: `turnstile_unconfigured` (no secret key set and
@@ -19384,7 +19403,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '429': *id141
+        '429': *id143
         '503':
           description: 'Turnstile unavailable. Codes: `turnstile_unconfigured` or `turnstile_unavailable`.'
           content:
@@ -19411,17 +19430,17 @@ paths:
         with a `Retry-After` header (seconds).'
       security: []
       parameters:
-      - &id144
+      - &id146
         name: If-None-Match
         in: header
         required: false
         description: ETag from a previous response; an exact match returns 304.
-        schema: &id142
+        schema: &id144
           type: string
       responses:
         '200':
           description: OK
-          headers: &id143
+          headers: &id145
             Cache-Control:
               description: Always `public, max-age=60, stale-while-revalidate=300`.
               schema:
@@ -19429,7 +19448,7 @@ paths:
                 const: public, max-age=60, stale-while-revalidate=300
             ETag:
               description: Strong validator of the response body, e.g. `"9f2c4a1b7d3e5f60a8b1c2d3"`.
-              schema: *id142
+              schema: *id144
             X-Cache:
               description: HIT when served from Redis, MISS when freshly built.
               schema:
@@ -19448,10 +19467,10 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/PublicGalleryImage'
-        '304': &id145
+        '304': &id147
           description: 'Not modified: the If-None-Match value equals the current ETag. No body.'
-          headers: *id143
-        '429': *id141
+          headers: *id145
+        '429': *id143
   /api/public/v1/home:
     get:
       tags:
@@ -19473,11 +19492,11 @@ paths:
         with a `Retry-After` header (seconds).'
       security: []
       parameters:
-      - *id144
+      - *id146
       responses:
         '200':
           description: OK
-          headers: *id143
+          headers: *id145
           content:
             application/json:
               schema:
@@ -19487,8 +19506,8 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/PublicHome'
-        '304': *id145
-        '429': *id141
+        '304': *id147
+        '429': *id143
   /api/public/v1/media/{path}:
     get:
       tags:
@@ -19526,10 +19545,10 @@ paths:
                 type: integer
             Content-Security-Policy:
               description: '`default-src ''none''; style-src ''unsafe-inline''; sandbox`.'
-              schema: *id142
+              schema: *id144
             Cross-Origin-Resource-Policy:
               description: '`cross-origin`.'
-              schema: *id142
+              schema: *id144
           content:
             image/webp:
               schema:
@@ -19575,11 +19594,11 @@ paths:
           minimum: 1
           maximum: 48
         description: Defaults to the `news_per_page` setting (9 if unset).
-      - *id144
+      - *id146
       responses:
         '200':
           description: OK
-          headers: *id143
+          headers: *id145
           content:
             application/json:
               schema:
@@ -19594,8 +19613,8 @@ paths:
                       $ref: '#/components/schemas/PublicNewsCard'
                   meta:
                     $ref: '#/components/schemas/Meta'
-        '304': *id145
-        '429': *id141
+        '304': *id147
+        '429': *id143
   /api/public/v1/news/{slug}:
     get:
       tags:
@@ -19620,12 +19639,12 @@ paths:
         in: path
         required: true
         description: Article slug.
-        schema: *id142
-      - *id144
+        schema: *id144
+      - *id146
       responses:
         '200':
           description: OK
-          headers: *id143
+          headers: *id145
           content:
             application/json:
               schema:
@@ -19635,10 +19654,10 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/PublicNewsArticle'
-        '304': *id145
+        '304': *id147
         '404':
           $ref: '#/components/responses/NotFound'
-        '429': *id141
+        '429': *id143
   /api/public/v1/pages/{slug}:
     get:
       tags:
@@ -19664,12 +19683,12 @@ paths:
         in: path
         required: true
         description: Page slug.
-        schema: *id142
-      - *id144
+        schema: *id144
+      - *id146
       responses:
         '200':
           description: OK
-          headers: *id143
+          headers: *id145
           content:
             application/json:
               schema:
@@ -19679,10 +19698,10 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/PublicPage'
-        '304': *id145
+        '304': *id147
         '404':
           $ref: '#/components/responses/NotFound'
-        '429': *id141
+        '429': *id143
   /api/public/v1/redirects/{path}:
     get:
       tags:
@@ -19712,11 +19731,11 @@ paths:
         schema:
           type: string
           example: old-news/launch-day
-      - *id144
+      - *id146
       responses:
         '200':
           description: OK
-          headers: *id143
+          headers: *id145
           content:
             application/json:
               schema:
@@ -19726,10 +19745,10 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/PublicRedirect'
-        '304': *id145
+        '304': *id147
         '404':
           $ref: '#/components/responses/NotFound'
-        '429': *id141
+        '429': *id143
   /api/public/v1/site:
     get:
       tags:
@@ -19750,11 +19769,11 @@ paths:
         `public-api`); exceeding it returns 429 `too_many_attempts` with a `Retry-After` header (seconds).'
       security: []
       parameters:
-      - *id144
+      - *id146
       responses:
         '200':
           description: OK
-          headers: *id143
+          headers: *id145
           content:
             application/json:
               schema:
@@ -19764,8 +19783,8 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/PublicSite'
-        '304': *id145
-        '429': *id141
+        '304': *id147
+        '429': *id143
   /api/public/v1/sitemap-data:
     get:
       tags:
@@ -19786,11 +19805,11 @@ paths:
         with a `Retry-After` header (seconds).'
       security: []
       parameters:
-      - *id144
+      - *id146
       responses:
         '200':
           description: OK
-          headers: *id143
+          headers: *id145
           content:
             application/json:
               schema:
@@ -19800,8 +19819,8 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/PublicSitemap'
-        '304': *id145
-        '429': *id141
+        '304': *id147
+        '429': *id143
   /api/public/v1/vacancies:
     get:
       tags:
@@ -19830,14 +19849,14 @@ paths:
         description: Free-text search; trimmed and truncated to 100 characters.
       - name: rank
         in: query
-        schema: &id146
+        schema: &id148
           type: string
           format: uuid
         description: Rank id (from /vacancy-filters). Matches vacancies that list this rank among their
           ranks.
       - name: vessel_type
         in: query
-        schema: *id146
+        schema: *id148
         description: Vessel type id (from /vacancy-filters).
       - name: department
         in: query
@@ -19871,11 +19890,11 @@ paths:
           maximum: 48
           default: 12
         description: Values above 48 are clamped to 48; invalid values fall back to 12.
-      - *id144
+      - *id146
       responses:
         '200':
           description: OK
-          headers: *id143
+          headers: *id145
           content:
             application/json:
               schema:
@@ -19890,8 +19909,8 @@ paths:
                       $ref: '#/components/schemas/PublicVacancyCard'
                   meta:
                     $ref: '#/components/schemas/Meta'
-        '304': *id145
-        '429': *id141
+        '304': *id147
+        '429': *id143
         '422':
           $ref: '#/components/responses/ValidationFailed'
   /api/public/v1/vacancies/{slug}:
@@ -19919,12 +19938,12 @@ paths:
         in: path
         required: true
         description: Vacancy slug.
-        schema: *id142
-      - *id144
+        schema: *id144
+      - *id146
       responses:
         '200':
           description: OK
-          headers: *id143
+          headers: *id145
           content:
             application/json:
               schema:
@@ -19934,10 +19953,10 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/PublicVacancy'
-        '304': *id145
+        '304': *id147
         '404':
           $ref: '#/components/responses/NotFound'
-        '429': *id141
+        '429': *id143
   /api/public/v1/vacancy-filters:
     get:
       tags:
@@ -19957,11 +19976,11 @@ paths:
         exceeding it returns 429 `too_many_attempts` with a `Retry-After` header (seconds).'
       security: []
       parameters:
-      - *id144
+      - *id146
       responses:
         '200':
           description: OK
-          headers: *id143
+          headers: *id145
           content:
             application/json:
               schema:
@@ -19971,8 +19990,8 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/PublicVacancyFilters'
-        '304': *id145
-        '429': *id141
+        '304': *id147
+        '429': *id143
   /healthz:
     get:
       tags:

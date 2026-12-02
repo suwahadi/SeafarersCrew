@@ -13,9 +13,8 @@ export interface StoredFile {
   created_at: string
 }
 
-export interface PresignedUrl {
+export interface FileLink {
   url: string
-  expires_at: string
 }
 
 export const filesApi = {
@@ -29,7 +28,7 @@ export const filesApi = {
     }
     return api.upload<StoredFile>('/files', form)
   },
-  url: (id: string) => api.get<PresignedUrl>(`/files/${id}/url`),
+  url: (id: string) => api.get<FileLink>(`/files/${id}/url`),
   remove: (id: string) => api.delete(`/files/${id}`),
 }
 
